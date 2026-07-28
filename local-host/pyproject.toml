@@ -9,5 +9,7 @@ dependencies = [
     "langchain-mcp-adapters>=0.3.0",
     "langchain-ollama>=1.1.0",
     "langgraph>=1.2.9",
+    "langgraph-checkpoint-sqlite>=3.1.0",
     "ollama>=0.6.2",
+    "prompt-toolkit>=3.0.52",
 ]

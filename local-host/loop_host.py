@@ -4,30 +4,21 @@ You -> this host -> Ollama (local brain) -> your MCP servers -> lab.
 No Anthropic, no internet. One model per session (picked at start).
 
 TIP: run with stderr redirected so MCP server logs don't clutter the chat:
-     uv run loop_host.py --model gpt-oss:20b --context ~/CLAUDE.md 2>~/mcp_host.log
+     uv run loop_host.py --model gpt-oss:20b --context cml_lab_context.md 2>~/mcp_host.log
 """
 import argparse
 import asyncio
-import atexit
 import json
 import re
-import select
-import readline           # enables arrow keys / history in input()
 import sys
 from collections import deque
 from pathlib import Path
 
+from hostio import ask, read_message
+
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 from ollama import Client as OllamaClient
-
-_HIST = Path.home() / ".mcp_host_history"
-try:
-    readline.read_history_file(_HIST)
-except FileNotFoundError:
-    pass
-readline.set_history_length(1000)
-atexit.register(readline.write_history_file, _HIST)
 
 OLLAMA_URL = "http://192.168.89.102:11434"
 
@@ -56,6 +47,12 @@ through the provided tools. Rules:
 - If a tool returns an error dict, read it and self-correct.
 - NEVER repeat a tool call that already failed with the same arguments. Change
   the approach or ask the user.
+- After a structured tool (configure_bgp, configure_ospf, configure_interface,
+  configure_acl) reports success, do NOT re-push the same configuration with
+  send_config. Verify with a check/show tool instead.
+- send_config commands must match the target platform's syntax. IOS-XE syntax
+  (bgp router-id, network X mask Y, neighbor X activate) is INVALID on nxos,
+  and nxos syntax is invalid on ios-xe.
 - Copy user-specified values (names, IPs, ACL rules, commands) VERBATIM into
   tool arguments. Never invent, shorten, rename or "improve" a value the user
   gave you.
@@ -83,38 +80,13 @@ def parse_text_tool_calls(content: str) -> list[dict]:
     return calls
 
 
-def read_message(prompt: str = "you> ") -> str | None:
-    """Read a message. One line + Enter sends immediately.
-    A pasted multi-line block is collected whole (the extra lines are already
-    buffered by the terminal, so they are drained here rather than being
-    swallowed by the next prompt). Returns None on exit/quit/EOF."""
-    while True:
-        try:
-            first = input(prompt)
-        except (EOFError, KeyboardInterrupt):
-            return None
-        if first.strip().lower() in ("exit", "quit"):
-            return None
-
-        lines = [first]
-        while select.select([sys.stdin], [], [], 0.05)[0]:   # more pasted lines?
-            more = sys.stdin.readline()
-            if not more:
-                break
-            lines.append(more.rstrip("\n"))
-
-        msg = "\n".join(lines).strip()
-        if msg:
-            return msg
-        # blank input: ask again (never exits by accident)
-
-def ask_approval(pending: list[tuple[str, dict]]) -> str:
+async def ask_approval(pending: list[tuple[str, dict]]) -> str:
     """Show the pending call(s) and ask. Returns 'y', 'n' or 'a' (abort turn)."""
     print("\n  ── APPROVAL REQUIRED ──")
     for name, fargs in pending:
         print(f"  [WRITE] {name}({json.dumps(fargs, default=str)[:300]})")
     while True:
-        a = input("  approve? [y]es / [n]o / [a]bort turn: ").strip().lower()
+        a = (await ask("  approve? [y]es / [n]o / [a]bort turn: ")).lower()
         if a in ("y", "yes"):
             return "y"
         if a in ("n", "no"):
@@ -134,7 +106,7 @@ def pick_model(ollama: OllamaClient, requested: str | None) -> str:
     print("Available models:")
     for i, m in enumerate(models):
         print(f"  {i}: {m}")
-    return models[int(input("Pick a model number: "))]
+    return models[int(input("Pick a model number: "))]  # sync: runs before the loop
 
 
 def to_ollama_tools(mcp_tools) -> list[dict]:
@@ -152,7 +124,7 @@ def to_ollama_tools(mcp_tools) -> list[dict]:
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", help="ollama model name (menu if omitted)")
-    ap.add_argument("--context", help="optional context file (e.g. ~/CLAUDE.md)")
+    ap.add_argument("--context", help="context file, e.g. ~/mcp-servers/local-host/cml_lab_context.md")
     args = ap.parse_args()
 
     ollama = OllamaClient(host=OLLAMA_URL)
@@ -189,13 +161,13 @@ async def main() -> None:
             print(f"== server '{name}': {len(tools)} tools ==")
         print(f"== merged catalog: {len(routing)} tools; "
               f"{len(routing) - len(READ_TOOLS & routing.keys())} gated ==")
-        print("== paste multi-line prompts freely; a single Enter sends ==\n")
+        print("== Enter sends · Alt+Enter (or Ctrl+J) = newline · paste is safe ==\n")
 
         messages: list[dict] = [{"role": "system", "content": system}]
         history: deque = deque(maxlen=REPEAT_WINDOW)
 
         while True:   # conversation loop (the "short-time memory" = messages)
-            user = read_message()
+            user = await read_message()
             if user is None:
                 break
             messages.append({"role": "user", "content": user})
@@ -234,7 +206,7 @@ async def main() -> None:
                 if blocked:
                     decision = "n"
                 elif writes:
-                    decision = ask_approval(writes)
+                    decision = await ask_approval(writes)
 
                 for name, fargs in parsed:
                     history.append((name, repr(fargs)))

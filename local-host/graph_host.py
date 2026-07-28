@@ -2,24 +2,23 @@
 
   2.1  persistent MCP sessions + prebuilt ReAct agent
   2.3  interrupt_before=["tools"] -> graph PAUSES before every tool batch:
-         - read-only calls are auto-approved and resumed
-         - write/destructive calls wait for your y / n / a
-         - repeated identical calls are auto-denied (runaway guard)
+        - read-only calls are auto-approved and resumed
+        - write/destructive calls wait for your y / n / a
+        - repeated identical calls are auto-denied (runaway guard)
 
 The pause is real graph state (checkpointed), not an input() inside a loop:
 the run can be inspected, denied, or resumed later.
 
 TIP: run with stderr redirected so MCP server logs don't clutter the chat:
-     uv run graph_host.py --model gpt-oss:20b --context ~/CLAUDE.md 2>~/mcp_host.log
+    uv run graph_host.py --model gpt-oss:20b --context cml_lab_context.md 2>~/mcp_host.log
 """
 import argparse
 import asyncio
-import atexit
-import select
 import sys
-import readline           # enables arrow keys / history in input()
 from collections import deque
 from pathlib import Path
+
+from hostio import ask, read_message
 
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_mcp_adapters.client import MultiServerMCPClient
@@ -30,27 +29,19 @@ from langgraph.checkpoint.memory import MemorySaver
 # prebuilt exposes interrupt_before directly, which is what this step teaches.
 from langgraph.prebuilt import create_react_agent
 
-_HIST = Path.home() / ".mcp_host_history"
-try:
-    readline.read_history_file(_HIST)
-except FileNotFoundError:
-    pass
-readline.set_history_length(1000)
-atexit.register(readline.write_history_file, _HIST)
-
 OLLAMA_URL = "http://192.168.89.102:11434"
 
 MCP_CONFIG = {
     "cml": {
         "command": "uv",
         "args": ["--directory", "/home/sushil/mcp-servers/cml-mcp",
-                 "run", "cml_mcp_server.py"],
+                "run", "cml_mcp_server.py"],
         "transport": "stdio",
     },
     "netdev": {
         "command": "uv",
         "args": ["--directory", "/home/sushil/mcp-servers/network-device-mcp",
-                 "run", "device_mcp_server.py"],
+                "run", "device_mcp_server.py"],
         "transport": "stdio",
     },
 }
@@ -73,6 +64,12 @@ through the provided tools. Rules:
 - If a tool returns an error dict, read it and self-correct.
 - NEVER repeat a tool call that already failed with the same arguments. Change
   the approach or ask the user.
+- After a structured tool (configure_bgp, configure_ospf, configure_interface,
+  configure_acl) reports success, do NOT re-push the same configuration with
+  send_config. Verify with a check/show tool instead.
+- send_config commands must match the target platform's syntax. IOS-XE syntax
+  (bgp router-id, network X mask Y, neighbor X activate) is INVALID on nxos,
+  and nxos syntax is invalid on ios-xe.
 - Copy user-specified values (names, IPs, ACL rules, commands) VERBATIM into
   tool arguments. Never invent, shorten, rename or "improve" a value the user
   gave you.
@@ -82,40 +79,15 @@ through the provided tools. Rules:
 - Answer concisely when the task is done."""
 
 
-def read_message(prompt: str = "you> ") -> str | None:
-    """Read a message. One line + Enter sends immediately.
-    A pasted multi-line block is collected whole (the extra lines are already
-    buffered by the terminal, so they are drained here rather than being
-    swallowed by the next prompt). Returns None on exit/quit/EOF."""
-    while True:
-        try:
-            first = input(prompt)
-        except (EOFError, KeyboardInterrupt):
-            return None
-        if first.strip().lower() in ("exit", "quit"):
-            return None
-
-        lines = [first]
-        while select.select([sys.stdin], [], [], 0.05)[0]:   # more pasted lines?
-            more = sys.stdin.readline()
-            if not more:
-                break
-            lines.append(more.rstrip("\n"))
-
-        msg = "\n".join(lines).strip()
-        if msg:
-            return msg
-        # blank input: ask again (never exits by accident)
-
-def gate(tool_calls, history: deque) -> tuple[bool, str]:
+async def gate(tool_calls, history: deque) -> tuple[bool, str]:
     """Decide what happens to a pending batch of tool calls.
     Returns (approved, reason)."""
     for tc in tool_calls:
         sig = (tc["name"], repr(tc["args"]))
         if history.count(sig) >= REPEAT_LIMIT:
             return False, (f"Auto-denied: '{tc['name']}' was already called with "
-                           f"these exact arguments {REPEAT_LIMIT}+ times and failed. "
-                           f"Change the approach or ask the user.")
+                        f"these exact arguments {REPEAT_LIMIT}+ times and failed. "
+                        f"Change the approach or ask the user.")
 
     writes = [tc["name"] for tc in tool_calls if tc["name"] not in READ_TOOLS]
     if not writes:
@@ -126,24 +98,24 @@ def gate(tool_calls, history: deque) -> tuple[bool, str]:
         mark = "READ " if tc["name"] in READ_TOOLS else "WRITE"
         print(f"  [{mark}] {tc['name']}({tc['args']})")
     while True:
-        answer = input("  approve? [y]es / [n]o / [a]bort turn: ").strip().lower()
+        answer = (await ask("  approve? [y]es / [n]o / [a]bort turn: ")).lower()
         if answer in ("y", "yes"):
             return True, "approved by human"
         if answer in ("n", "no"):
             return False, ("Denied by human. Skip this action and continue with "
-                           "the rest of the task if possible; otherwise summarise "
-                           "what is left and stop.")
+                        "the rest of the task if possible; otherwise summarise "
+                        "what is left and stop.")
         if answer in ("a", "abort"):
             return False, ("Human aborted the whole request. Stop immediately and "
-                           "report what was done so far. Do not ask follow-up "
-                           "questions.")
+                        "report what was done so far. Do not ask follow-up "
+                        "questions.")
         print("  please answer y, n, or a")
 
 
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="gpt-oss:20b")
-    ap.add_argument("--context", help="optional context file (e.g. ~/CLAUDE.md)")
+    ap.add_argument("--context", help="context file, e.g. ~/mcp-servers/local-host/cml_lab_context.md")
     ap.add_argument("--thread", default="session-1", help="conversation thread id")
     args = ap.parse_args()
 
@@ -171,16 +143,16 @@ async def main() -> None:
             interrupt_before=["tools"],      # PAUSE before every tool batch
         )
         config = {"configurable": {"thread_id": args.thread},
-                  "recursion_limit": 40}
+                "recursion_limit": 40}
 
         print(f"== brain: {args.model} @ {OLLAMA_URL} ==")
         print(f"== thread: {args.thread} | gate: write tools need approval ==")
-        print("== paste multi-line prompts freely; a single Enter sends ==\n")
+        print("== Enter sends · Alt+Enter (or Ctrl+J) = newline · paste is safe ==\n")
 
         history: deque = deque(maxlen=REPEAT_WINDOW)
 
         while True:
-            user = read_message()
+            user = await read_message()
             if user is None:
                 break
 
@@ -196,7 +168,7 @@ async def main() -> None:
                     break
 
                 pending = snap.values["messages"][-1].tool_calls
-                approved, reason = gate(pending, history)
+                approved, reason = await gate(pending, history)
 
                 for tc in pending:
                     history.append((tc["name"], repr(tc["args"])))
@@ -210,11 +182,11 @@ async def main() -> None:
                     print(f"  ✗ {reason}")
                     # answer the model as if the tools node ran and refused
                     denials = [ToolMessage(content=reason,
-                                           name=tc["name"],
-                                           tool_call_id=tc["id"])
-                               for tc in pending]
+                                        name=tc["name"],
+                                        tool_call_id=tc["id"])
+                            for tc in pending]
                     await agent.aupdate_state(config, {"messages": denials},
-                                              as_node="tools")
+                                            as_node="tools")
                     payload = None
 
             snap = await agent.aget_state(config)

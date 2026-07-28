@@ -12,11 +12,12 @@ from dotenv import load_dotenv
 from day0_templates import render_day0
 
 logging.basicConfig(
-    stream=sys.stderr,          # NEVER stdout — that's the protocol channel
+    filename=str(Path(__file__).parent / "cml_mcp.log"),
     level=logging.INFO,
     format="%(asctime)s cml-mcp %(levelname)s %(message)s",
 )
 log = logging.getLogger("cml-mcp")
+PROTECTED_LABS = {"DEVCORE 350-901", "DEVEXPERT", "VPLS", "TRIANGLE-v11", "DEVEXPERT-step4"}
 load_dotenv(Path(__file__).parent / ".env")
 
 mcp = FastMCP("cml")
@@ -36,9 +37,42 @@ def cml():
         log.info("Connected to CML at %s", os.environ["CML_URL"])
     return _client
 
+def _norm(s: str) -> str:
+    """Normalise a title for matching: LLMs emit typographic hyphens (U+2010..
+    U+2015, U+2212) and non-breaking spaces instead of ASCII."""
+    if not s:
+        return ""
+    for ch in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212":
+        s = s.replace(ch, "-")
+    return s.replace("\u00a0", " ").strip().casefold()
+
+
+def _resolve_lab(lab_ref: str):
+    """Resolve a lab by TITLE or by id, and return the Lab object.
+
+    LLMs mis-copy 36-char UUIDs; titles are short and reliable, so every tool
+    accepts either. Raises ValueError with the available titles if no match.
+    """
+    c = cml()
+    for lab in c.all_labs():
+        if lab.id == lab_ref:
+            return lab
+    matches = [lab for lab in c.all_labs() if _norm(lab.title) == _norm(lab_ref)]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise ValueError(f"{len(matches)} labs are titled '{lab_ref}' — "
+                         f"use the lab id instead: {[l.id for l in matches]}")
+    titles = [f"{lab.title} ({lab.id})" for lab in c.all_labs()]
+    raise ValueError(f"No lab matching '{lab_ref}'. Available: {titles}")
+
+
+
 @mcp.tool()
 def list_labs() -> list[dict]:
-    """List all labs on the CML controller with id, title, state and node count."""
+    """List all labs on the CML controller with id, title, state and node count.
+    Every other tool accepts either the lab TITLE or the lab id — prefer the
+    title, it is shorter and less error-prone to copy."""
     out = []
     for lab in cml().all_labs():
         lab.sync()
@@ -54,7 +88,10 @@ def list_labs() -> list[dict]:
 def get_lab(lab_id: str) -> dict:
     """Get details of one lab: title, state, and per-node label/type/state/ram/cpus/ips.
     Use list_labs first to resolve a title to a lab_id."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     nodes = []
     for n in lab.nodes():
@@ -73,7 +110,10 @@ def duplicate_lab(lab_id: str, new_title: str) -> dict:
     The copy is created in DEFINED_ON_CORE state (not started).
     WARNING: the copy keeps the same device management IPs as the source —
     starting both labs at once will cause IP conflicts on the bridged network."""
-    src = cml().join_existing_lab(lab_id)
+    try:
+        src = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     yaml_text = src.download()
     log.info("Duplicating lab %s as '%s'", lab_id, new_title)
     new_lab = cml().import_lab(yaml_text, title=new_title)
@@ -83,7 +123,10 @@ def duplicate_lab(lab_id: str, new_title: str) -> dict:
 def start_lab(lab_id: str) -> dict:
     """Start all nodes in a lab. Returns immediately without waiting for boot
     (cat8000v/nx9000v take several minutes). Poll with get_lab to check node states."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.start(wait=False)
     lab.sync()
     return {"id": lab.id, "title": lab.title, "state": lab.state()}
@@ -92,7 +135,10 @@ def start_lab(lab_id: str) -> dict:
 def stop_lab(lab_id: str) -> dict:
     """Stop all nodes in a lab. A plain stop preserves disks and configs
     (only wipe destroys them). Returns immediately; poll with get_lab."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.stop(wait=False)
     lab.sync()
     return {"id": lab.id, "title": lab.title, "state": lab.state()}
@@ -101,7 +147,10 @@ def stop_lab(lab_id: str) -> dict:
 def delete_node(lab_id: str, node_label: str) -> dict:
     """Delete one node (and its links) from a lab, identified by its label
     (e.g. 'cat8Kv74'). The node must be stopped first. This is irreversible."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     matches = [n for n in lab.nodes() if n.label == node_label]
     if not matches:
@@ -120,7 +169,10 @@ def extract_configs(lab_id: str) -> dict:
     """Extract running configs from all STOPPED nodes into the lab definition,
     so they survive wipe/export. Skips nodes that are running or have no config.
     Run this BEFORE any wipe operation."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     results = {}
     for n in lab.nodes():
@@ -142,7 +194,10 @@ def set_node_ram(lab_id: str, node_label: str, ram_mb: int) -> dict:
     The node is NOT restarted automatically — start the lab/node afterwards.
     The extracted config becomes day-0, so the device boots with its old config
     but loses non-config disk state (certs regenerate, bootflash files are lost)."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     matches = [n for n in lab.nodes() if n.label == node_label]
     if not matches:
@@ -183,7 +238,10 @@ def set_node_ram(lab_id: str, node_label: str, ram_mb: int) -> dict:
 def get_node_config(lab_id: str, node_label: str) -> dict:
     """Read a node's day-0 configuration text. Use this before update_node_config
     to see the current interface/IP layout."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     matches = [n for n in lab.nodes() if n.label == node_label]
     if not matches:
@@ -191,14 +249,19 @@ def get_node_config(lab_id: str, node_label: str) -> dict:
     return {"label": node_label, "config": matches[0].configuration or ""}
 
 @mcp.tool()
-def update_node_config(lab_id: str, node_label: str, config: str) -> dict:
+def update_node_config(lab_id: str, node_label: str, config_text: str) -> dict:
     """Replace a node's day-0 configuration text (full replacement, not a patch).
+    The text goes in `config_text` (NOT `config` — that name is reserved by some
+    clients and would be silently dropped).
     Node must be DEFINED_ON_CORE (wiped/never-booted) for the new config to take
     effect on next boot. Workflow: get_node_config -> modify text -> this tool.
     For small edits to large configs, prefer replace_in_node_config instead.
     For a booted node, config changes belong on the device itself (NETCONF/CLI),
     not here."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     matches = [n for n in lab.nodes() if n.label == node_label]
     if not matches:
@@ -206,10 +269,10 @@ def update_node_config(lab_id: str, node_label: str, config: str) -> dict:
     node = matches[0]
     if node.state not in ("DEFINED_ON_CORE", "STOPPED"):
         return {"error": f"'{node_label}' is {node.state} — config edits need a non-running node."}
-    node.configuration = config
+    node.configuration = config_text
     lab.sync()
     return {"label": node_label, "state": node.state,
-            "config_length": len(config), "note": "Applied as day-0; takes effect on next boot from wiped state."}
+            "config_length": len(config_text), "note": "Applied as day-0; takes effect on next boot from wiped state."}
 
 @mcp.tool()
 def replace_in_node_config(lab_id: str, node_label: str, old: str, new: str) -> dict:
@@ -217,7 +280,10 @@ def replace_in_node_config(lab_id: str, node_label: str, old: str, new: str) -> 
     management IP). The config text never passes through the LLM, so this is the
     safe way to make small edits to large configs. Returns the match count and
     the changed lines. Node must be DEFINED_ON_CORE or STOPPED."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     matches = [n for n in lab.nodes() if n.label == node_label]
     if not matches:
@@ -245,9 +311,16 @@ def delete_lab(lab_id: str, confirm: bool = False) -> dict:
     if not confirm:
         return {"error": "Refused: confirm=false. Ask the user to explicitly "
                         "confirm deletion, then call again with confirm=true."}
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     title = lab.title
+    if title in PROTECTED_LABS:
+        return {"error": f"REFUSED: '{title}' is a protected lab and cannot be deleted "
+                        f"by this tool. Remove it from PROTECTED_LABS in the server "
+                        f"code if you really mean to."}
     if lab.state() == "STARTED":
         return {"error": f"Lab '{title}' is running — stop it first."}
     log.warning("DELETING lab %s ('%s')", lab_id, title)
@@ -276,7 +349,10 @@ def add_node(lab_id: str, label: str, node_definition: str, x: int = 0, y: int =
     list_node_definitions (e.g. 'cat8000v', 'nxosv9000', 'external_connector').
     x/y are canvas coordinates — spread nodes ~200 apart for readability.
     The node is created with no interfaces; add_link creates them on demand."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     node = lab.create_node(label, node_definition, x, y)
     log.info("Added node '%s' (%s) to lab %s", label, node_definition, lab_id)
     return {"label": node.label, "node_definition": node_definition, "state": node.state}
@@ -288,19 +364,31 @@ def _get_or_create_interface(lab, node, iface_label: str):
     for i in node.interfaces():
         if i.label == iface_label:
             return i
-    for _ in range(48):
-        new = lab.create_interface(node)
+    created = [i.label for i in node.interfaces()]
+    for _ in range(12):          # fail fast: don't bloat the node with junk ports
+        try:
+            new = lab.create_interface(node)
+        except Exception as e:   # e.g. "node definition has no interface left"
+            return created or [f"(cannot create more interfaces: {e})"]
+        created.append(new.label)
         if new.label == iface_label:
             return new
-    return None
+    return created               # caller reports these so the LLM learns the naming
 
 @mcp.tool()
 def add_link(lab_id: str, node_a: str, iface_a: str, node_b: str, iface_b: str) -> dict:
     """Connect two nodes with a link on specific interfaces, by node label and
+    FULL interface label. Naming differs per node type: cat8000v uses
+    GigabitEthernet1.., nxosv9000 uses mgmt0 then Ethernet1/1.., and
+    unmanaged_switch / external_connector use port0, port1, ...
+    (original text follows)
     FULL interface label (e.g. 'GigabitEthernet2' on cat8000v, 'Ethernet1/1' on
     nxosv9000 — NOT shorthand like 'G2'). Interfaces are created on demand.
     Call get_lab_topology afterwards to verify. Nodes must not be running."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     nodes = {n.label: n for n in lab.nodes()}
     for lbl in (node_a, node_b):
@@ -322,7 +410,10 @@ def add_link(lab_id: str, node_a: str, iface_a: str, node_b: str, iface_b: str) 
 def get_lab_topology(lab_id: str) -> dict:
     """Show a lab's full topology: every node with its interfaces, and every
     link as nodeA:ifaceA <-> nodeB:ifaceB. Use to verify after building."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     nodes = {n.label: [i.label for i in n.interfaces()] for n in lab.nodes()}
     links = []
@@ -336,7 +427,10 @@ def check_lab_ready(lab_id: str) -> dict:
     """Report per-node boot status. A lab is ready when all nodes are BOOTED.
     Poll this after start_lab — cat8000v/nx9000v need 5-8 minutes to boot.
     Non-blocking by design: call repeatedly rather than waiting."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     states = {n.label: n.state for n in lab.nodes()}
     ready = all(s == "BOOTED" for s in states.values())
@@ -366,10 +460,13 @@ def apply_day0_config(lab_id: str, node_label: str, platform: str, hostname: str
 
     try:
         config = render_day0(platform, hostname, mgmt_cidr, gateway, loopback0_ip,
-                            username, password, domain, ntp, dns)
+                            username, password, domain, ntp, dns, nxos_hash)
     except ValueError as e:
         return {"error": str(e)}
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     matches = [n for n in lab.nodes() if n.label == node_label]
     if not matches:
@@ -391,7 +488,10 @@ def wipe_node(lab_id: str, node_label: str, confirm: bool = False) -> dict:
     Requires confirm=true; ask the human first."""
     if not confirm:
         return {"error": "Refused: confirm=false. Ask the user to explicitly confirm the wipe."}
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     matches = [n for n in lab.nodes() if n.label == node_label]
     if not matches:
@@ -407,7 +507,10 @@ def wipe_node(lab_id: str, node_label: str, confirm: bool = False) -> dict:
 def stop_node(lab_id: str, node_label: str) -> dict:
     """Stop a single node (others keep running). Non-blocking; poll with
     check_lab_ready or get_lab for state."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     matches = [n for n in lab.nodes() if n.label == node_label]
     if not matches:
@@ -419,7 +522,10 @@ def stop_node(lab_id: str, node_label: str) -> dict:
 @mcp.tool()
 def start_node(lab_id: str, node_label: str) -> dict:
     """Start a single node (others unaffected). Non-blocking; poll for BOOTED."""
-    lab = cml().join_existing_lab(lab_id)
+    try:
+        lab = _resolve_lab(lab_id)
+    except ValueError as e:
+        return {"error": str(e)}
     lab.sync()
     matches = [n for n in lab.nodes() if n.label == node_label]
     if not matches:

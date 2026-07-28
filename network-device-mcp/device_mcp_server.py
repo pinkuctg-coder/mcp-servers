@@ -10,7 +10,7 @@ from netmiko import ConnectHandler
 from platforms import PLATFORMS
 
 logging.basicConfig(
-    stream=sys.stderr,
+    filename=str(Path(__file__).parent / "device_mcp.log"),
     level=logging.INFO,
     format="%(asctime)s device-mcp %(levelname)s %(message)s",
 )
@@ -42,6 +42,15 @@ def _connect(host: str, platform: str):
         return None, {"error": f"SSH connection to {host} failed: {e}"}
 
 def _send_config_impl(host: str, platform: str, commands: list[str]) -> dict:
+    joined = " ".join(commands).lower()
+    if platform == "nxos" and any(t in joined for t in ("exit-address-family", " mask ", "bgp router-id")):
+        return {"error": "These commands use IOS-XE syntax and are invalid on NX-OS "
+                        "(no 'exit-address-family', no 'network X mask Y', no 'bgp router-id'). "
+                        "Prefer configure_bgp/configure_ospf, or use NX-OS syntax: "
+                        "'router bgp <asn>' / 'router-id X' / 'neighbor <ip>' then "
+                        "indented 'remote-as <asn>' and 'address-family ipv4 unicast'."}
+    if platform == "ios-xe" and any(t in joined for t in ("feature ", "vrf context")):
+        return {"error": "These commands use NX-OS syntax and are invalid on IOS-XE."}
     conn, err = _connect(host, platform)
     if err:
         return err

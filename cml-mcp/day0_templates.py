@@ -81,18 +81,28 @@ line vty
   exec-timeout 0
 """)
 
+
 def render_day0(platform: str, hostname: str, mgmt_cidr: str, gateway: str,
                 loopback0_ip: str, username: str, password: str,
-                domain: str, ntp: str, dns: str) -> str:
+                domain: str, ntp: str, dns: str, nxos_hash: str = "") -> str:
+    """Render a day-0 config.
+
+    nxos_hash: a TYPE-5 password hash ($5$...), required for nxos only.
+    NX-OS mis-ingests cleartext `password 0 ...` during day-0 config replay,
+    so the template writes `password 5 <hash>` instead. Get a portable hash by
+    creating the user once on any live NX-OS box and copying the $5$ string.
+    """
     iface = ipaddress.ip_interface(mgmt_cidr)   # accepts '192.168.89.184/24'
     ctx = dict(hostname=hostname, gateway=gateway, loopback0_ip=loopback0_ip,
                username=username, password=password, domain=domain, ntp=ntp, dns=dns,
+               nxos_hash=nxos_hash,
                mgmt_ip=str(iface.ip), mgmt_mask=str(iface.network.netmask),
                mgmt_prefixlen=iface.network.prefixlen)
     if platform == "ios-xe":
         return IOSXE_DAY0.render(**ctx)
     if platform == "nxos":
-        if not ctx["nxos_hash"]:
-            raise ValueError("nxos day-0 needs a type-5 password hash (DAY0_PASS_HASH_NXOS)")
+        if not ctx.get("nxos_hash"):
+            raise ValueError("nxos day-0 needs a type-5 password hash — set "
+                             "DAY0_PASS_HASH_NXOS in cml-mcp/.env")
         return NXOS_DAY0.render(**ctx)
     raise ValueError(f"Unknown platform '{platform}' (use 'ios-xe' or 'nxos')")
