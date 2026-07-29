@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Architecture — MCP-driven network automation</title>
+<style>
+  :root{
+    --bg:#10161d; --ink:#d7dde5; --dim:#98a3b3; --line:#2a3543;
+    --blue:#7aa2f7; --green:#9ece6a; --amber:#e0af68; --purple:#bb9af7;
+    --red:#f7768e; --cyan:#7dcfff; --orange:#ff9e64;
+  }
+  *{box-sizing:border-box}
+  body{
+    background:var(--bg); color:var(--ink); margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    font-size:18px; line-height:1.7;
+  }
+  .page{max-width:1600px; margin:0 auto; padding:48px 56px 120px}
+  h1{font-size:40px; line-height:1.2; margin:0 0 8px; color:#fff; letter-spacing:-.02em}
+  h2{font-size:28px; margin:56px 0 16px; padding-bottom:10px;
+     border-bottom:2px solid var(--line); color:var(--cyan)}
+  h3{font-size:22px; margin:32px 0 12px; color:var(--amber)}
+  p{margin:14px 0; max-width:110ch}
+  a{color:var(--blue)}
+  code{background:#0c1117; border:1px solid var(--line); border-radius:5px;
+       padding:2px 7px; font-size:16px; color:#a8d4c8;
+       font-family:"JetBrains Mono",Consolas,ui-monospace,monospace}
+  pre code{display:block; padding:16px; overflow-x:auto; line-height:1.5}
+  table{width:100%; border-collapse:collapse; margin:20px 0; font-size:17px}
+  th{background:#182230; color:var(--dim); text-align:left; padding:12px 14px;
+     font-size:14px; letter-spacing:.09em; text-transform:uppercase;
+     border-bottom:2px solid var(--line)}
+  td{padding:12px 14px; border-top:1px solid var(--line); vertical-align:top}
+  tr:hover td{background:rgba(122,162,247,.05)}
+  ul,ol{max-width:110ch; padding-left:26px}
+  li{margin:8px 0}
+  strong{color:#fff}
+  hr{border:0; border-top:1px solid var(--line); margin:48px 0}
+  blockquote{border-left:3px solid var(--amber); margin:18px 0; padding:4px 20px; color:var(--dim)}
+  .diagram{margin:28px 0; padding:28px 20px; border:1px solid var(--line);
+           border-radius:10px; overflow-x:auto}
+  .mermaid{text-align:center}
+  .mermaid svg{max-width:100%; height:auto}
+  .mermaid .nodeLabel,.mermaid .edgeLabel,.mermaid .label{font-size:19px !important}
+  .mermaid .cluster-label,.mermaid .cluster text{font-size:19px !important; font-weight:700}
+  .mermaid .messageText,.mermaid .noteText,.mermaid .labelText{font-size:17px !important}
+  .mermaid .actor text,.mermaid text.actor{font-size:19px !important; font-weight:700}
+  .mermaid .edgeLabel{background:transparent !important}
+  @media(max-width:900px){ .page{padding:28px 20px} body{font-size:17px} h1{font-size:30px} }
+</style>
+</head>
+<body>
+<div class="page"><h1>Architecture — MCP-driven network automation</h1>
+<p>Two MCP servers, three generations of host, one LangGraph workflow, running entirely on private infrastructure.
+Companion documents: <a href="README.md">README.md</a> · <a href="PROJECT.md">PROJECT.md</a> · <a href="FILE_ARCHITECTURE.md">FILE_ARCHITECTURE.md</a></p>
+<hr />
+<h2>1 · Where this sits in the AI stack</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1534 366" width="100%" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker>
+  </defs>
+  <rect x="28" y="28" width="320" height="118" rx="12" fill="none" stroke="#7aa2f7" stroke-width="2.5"/>
+  <text x="188.0" y="68" text-anchor="middle" fill="#7aa2f7" font-size="22" font-weight="700">Artificial Intelligence</text>
+  <text x="188.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Rules, search, planning</text>
+  <text x="188.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">THE UMBRELLA</text>
+  <line x1="358" y1="87.0" x2="404" y2="87.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="414" y="28" width="320" height="118" rx="12" fill="none" stroke="#7aa2f7" stroke-width="2.5"/>
+  <text x="574.0" y="68" text-anchor="middle" fill="#7aa2f7" font-size="22" font-weight="700">Machine Learning</text>
+  <text x="574.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Learns from data</text>
+  <text x="574.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">PATTERN LEARNING</text>
+  <line x1="744" y1="87.0" x2="790" y2="87.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="800" y="28" width="320" height="118" rx="12" fill="none" stroke="#9ece6a" stroke-width="2.5"/>
+  <text x="960.0" y="68" text-anchor="middle" fill="#9ece6a" font-size="22" font-weight="700">Deep Learning</text>
+  <text x="960.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Neural networks</text>
+  <text x="960.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">LEARNED FEATURES</text>
+  <line x1="1130" y1="87.0" x2="1176" y2="87.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="1186" y="28" width="320" height="118" rx="12" fill="none" stroke="#9ece6a" stroke-width="2.5"/>
+  <text x="1346.0" y="68" text-anchor="middle" fill="#9ece6a" font-size="22" font-weight="700">Transformers</text>
+  <text x="1346.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Self-attention, 2017</text>
+  <text x="1346.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">PARALLEL TRAINING</text>
+  <path d="M1346.0,154 L1346.0,183.0 L574.0,183.0 L574.0,212" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="414" y="220" width="320" height="118" rx="12" fill="none" stroke="#e0af68" stroke-width="2.5"/>
+  <text x="574.0" y="260" text-anchor="middle" fill="#e0af68" font-size="22" font-weight="700">Large Language Models</text>
+  <text x="574.0" y="288" text-anchor="middle" fill="#d7dde5" font-size="17">Next-token prediction</text>
+  <text x="574.0" y="314" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">FOUNDATION MODELS</text>
+  <line x1="744" y1="279.0" x2="790" y2="279.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="800" y="220" width="320" height="118" rx="12" fill="none" stroke="#e0af68" stroke-width="2.5"/>
+  <text x="960.0" y="260" text-anchor="middle" fill="#e0af68" font-size="22" font-weight="700">Generative AI</text>
+  <text x="960.0" y="288" text-anchor="middle" fill="#d7dde5" font-size="17">Produces new content</text>
+  <text x="960.0" y="314" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">TEXT · CODE · IMAGES</text>
+  <line x1="1130" y1="279.0" x2="1176" y2="279.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="1186" y="220" width="320" height="118" rx="12" fill="none" stroke="#f7768e" stroke-width="2.5"/>
+  <text x="1346.0" y="260" text-anchor="middle" fill="#f7768e" font-size="22" font-weight="700">Agents</text>
+  <text x="1346.0" y="288" text-anchor="middle" fill="#d7dde5" font-size="17">LLM + tools + loop</text>
+  <text x="1346.0" y="314" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">THIS SYSTEM</text>
+</svg></div>
+<p>Four ways to specialise a model for a domain — this project is a <strong>tools</strong> project:</p>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'20px'}, 'flowchart': {'nodeSpacing':60,'rankSpacing':70,'padding':14}}}%%
+flowchart LR
+    P["Prompting<br/>instructions"] --> R["RAG<br/>retrieve knowledge"] --> T["<b>Tools</b><br/>act on the world"] --> F["Fine-tuning<br/>change behaviour"]
+
+    classDef opt fill:transparent,stroke:#7dcfff,stroke-width:2px,color:#7dcfff
+    classDef pick fill:transparent,stroke:#f7768e,stroke-width:3px,color:#f7768e
+    class P,R,F opt
+    class T pick
+    linkStyle default stroke:#565f89,stroke-width:2px
+</pre></div>
+<hr />
+<h2>2 · Tokens, models, parameters and context</h2>
+<p>Four terms are easy to confuse. They describe different things.</p>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>What it is</th>
+<th>Fixed by</th>
+<th>Typical value here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Token</strong></td>
+<td>a chunk of text, about 4 characters or three-quarters of a word — models read and write tokens, not words</td>
+<td>the tokenizer</td>
+<td>"configure OSPF on sw3" ≈ 5 tokens</td>
+</tr>
+<tr>
+<td><strong>Model</strong></td>
+<td>the trained network that turns a sequence of tokens into a prediction of the next one</td>
+<td>training</td>
+<td>gpt-oss:20b, qwen2.5:32b, Claude</td>
+</tr>
+<tr>
+<td><strong>Parameters</strong></td>
+<td>the learned weights inside the model — roughly, how much it knows and how well it reasons</td>
+<td>training; fixed forever</td>
+<td>20B = twenty billion weights, ~13 GB on disk when quantized</td>
+</tr>
+<tr>
+<td><strong>Context window</strong></td>
+<td>how many tokens the model can see at once — prompt, tool schemas, tool results and prior turns all share it</td>
+<td>architecture and runtime setting</td>
+<td>32K tokens configured for this system</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Parameters and context are independent.</strong> A 20B model may have a small window; a 7B model may have
+a very large one. Parameters describe capability, context describes working memory. A large model
+with a truncated window behaves like a capable engineer who keeps losing their notes.</p>
+<h3>Everything shares one budget</h3>
+<p>Each turn, the following are concatenated into the context window:</p>
+<pre><code>standing rules (BASE_RULES)                      ~300 tokens
+lab knowledge (contexts/cml_lab_context.md)      ~400 tokens
+specification (specs/cml_mcp_test.md)            ~800 tokens
+phase instruction (PHASES entry)                 ~200 tokens
+tool schemas for this phase                      ~600-1500 tokens
+tool results so far (configs, show output)       ~300-2000 tokens each
+</code></pre>
+<p>Tool results dominate. A few device configurations or <code>show running-config</code> outputs will exceed a
+small window, and the oldest content — the standing rules and the phase instruction — is what gets
+dropped first. The symptom is a model that appears to forget its instructions midway through a task.</p>
+<p>Two design choices in this system address that directly: <strong>per-phase tool scoping</strong> keeps the schema
+section small, and <strong>server-side data handling</strong> (<code>replace_in_node_config</code>, parsed neighbour tables
+rather than raw screens) keeps large payloads out of the context entirely.</p>
+<h3>Runtime setting</h3>
+<p>Local runtimes do not necessarily use a model's full advertised window. Ollama defaults to a few
+thousand tokens unless told otherwise, so the context size is set explicitly:</p>
+<pre><code class="language-python">llm = ChatOllama(model=..., base_url=..., temperature=0, num_ctx=32768)
+</code></pre>
+<p>and in the hand-written host:</p>
+<pre><code class="language-python">ollama.chat(model=model, messages=messages, tools=tools,
+            options={&quot;num_ctx&quot;: 32768})
+</code></pre>
+<p>Context consumes GPU memory (the key–value cache), so the value is a trade-off against model size.
+On a 24 GB card, 32K tokens alongside a 20B model is comfortable; larger windows spill into system
+memory and slow inference considerably.</p>
+<hr />
+<h2>3 · System architecture, as built</h2>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'20px'}, 'flowchart': {'nodeSpacing':60,'rankSpacing':70,'padding':14}}}%%
+flowchart TB
+    U(["engineer · natural language"])
+
+    subgraph HOSTS["HOSTS"]
+        CC["Claude Code<br/>cloud brain"]
+        LH["loop_host.py<br/>hand-written loop"]
+        LG["lab_build_graph.py<br/>LangGraph workflow"]
+    end
+
+    subgraph BRAINS["BRAINS · swappable"]
+        AN["Anthropic API"]
+        OL["Ollama · local GPU<br/>gpt-oss · qwen"]
+    end
+
+    subgraph TOOLS["MCP SERVERS · 35 tools"]
+        S1["cml-mcp<br/>22 tools · lab control plane"]
+        S2["network-device-mcp<br/>13 tools · device data plane"]
+    end
+
+    subgraph NET["NETWORK"]
+        CTRL["CML 2.8 controller"]
+        DEV["IOS-XE · NX-OS devices"]
+    end
+
+    U --> CC & LH & LG
+    CC --> AN
+    LH --> OL
+    LG --> OL
+    CC --> S1 & S2
+    LH --> S1 & S2
+    LG --> S1 & S2
+    S1 --> CTRL
+    S2 --> DEV
+    CTRL --> DEV
+
+    classDef user fill:transparent,stroke:#9ece6a,stroke-width:3px,color:#9ece6a
+    classDef host fill:transparent,stroke:#ff9e64,stroke-width:2px,color:#ff9e64
+    classDef brain fill:transparent,stroke:#e0af68,stroke-width:2px,color:#e0af68
+    classDef mcp fill:transparent,stroke:#7aa2f7,stroke-width:2px,color:#7aa2f7
+    classDef net fill:transparent,stroke:#f7768e,stroke-width:2px,color:#f7768e
+    class U user
+    class CC,LH,LG host
+    class AN,OL brain
+    class S1,S2 mcp
+    class CTRL,DEV net
+
+    style HOSTS fill:transparent,stroke:#ff9e64,stroke-width:1px,color:#ff9e64
+    style BRAINS fill:transparent,stroke:#e0af68,stroke-width:1px,color:#e0af68
+    style TOOLS fill:transparent,stroke:#7aa2f7,stroke-width:1px,color:#7aa2f7
+    style NET fill:transparent,stroke:#f7768e,stroke-width:1px,color:#f7768e
+    linkStyle default stroke:#565f89,stroke-width:1.5px
+</pre></div>
+<p><strong>Why two servers, not one:</strong> they sit on different credential and API boundaries — CML uses an admin JWT over REST, devices use SSH logins. One server per auth boundary keeps secrets and blast radius separated.</p>
+<p><strong>Terminology:</strong> the <strong>host</strong> is the application that owns the LLM loop; an <strong>MCP client</strong> is the 1:1 connection object inside it, one per server; a <strong>server</strong> provides tools. The host spawns each server as a child process and speaks JSON-RPC 2.0 over its stdin/stdout.</p>
+<hr />
+<h2>4 · The agent loop</h2>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'20px'}, 'sequence': {'actorFontSize':20,'messageFontSize':17,'noteFontSize':16,'actorMargin':70,'width':190,'height':50}}}%%
+sequenceDiagram
+    autonumber
+    participant U as engineer
+    participant H as host
+    participant M as model
+    participant T as MCP tool
+    participant D as device
+
+    Note over H,T: once per session · initialize → tools/list → schemas
+
+    U->>H: "configure OSPF on sw3 and verify"
+    H->>M: prompt + tool schemas for this phase only
+    M-->>H: tool_call configure_ospf{...}
+    H->>U: approval gate · y / n / a
+    U-->>H: approve
+    H->>T: tools/call over stdio
+    T->>T: platforms/nxos.py renders commands
+    T->>D: SSH config push
+    D-->>T: echo
+    T->>T: scan echo → rejected_lines
+    T-->>H: structured result
+    H->>M: tool result
+    M-->>H: tool_call check_ospf_neighbors{...}
+    H->>T: tools/call
+    T->>D: show ip ospf neighbor
+    D-->>T: raw table
+    T->>T: parse → {neighbors, full_count, raw}
+    T-->>H: structured result
+    M-->>H: final answer
+    H-->>U: "OSPF up — 2 adjacencies FULL"
+</pre></div>
+<hr />
+<h2>5 · The workflow graph</h2>
+<p>Nine phases. Each is a graph node with a narrow instruction and <strong>only the tools it needs</strong>.</p>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1534 558" width="100%" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker>
+  </defs>
+  <rect x="28" y="28" width="320" height="118" rx="12" fill="none" stroke="#7aa2f7" stroke-width="2.5"/>
+  <text x="188.0" y="68" text-anchor="middle" fill="#7aa2f7" font-size="22" font-weight="700">1 · build</text>
+  <text x="188.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Create nodes</text>
+  <text x="188.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">TOPOLOGY</text>
+  <line x1="358" y1="87.0" x2="404" y2="87.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="414" y="28" width="320" height="118" rx="12" fill="none" stroke="#7aa2f7" stroke-width="2.5"/>
+  <text x="574.0" y="68" text-anchor="middle" fill="#7aa2f7" font-size="22" font-weight="700">2 · build</text>
+  <text x="574.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Data links</text>
+  <text x="574.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">P2P CABLING</text>
+  <line x1="744" y1="87.0" x2="790" y2="87.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="800" y="28" width="320" height="118" rx="12" fill="none" stroke="#7aa2f7" stroke-width="2.5"/>
+  <text x="960.0" y="68" text-anchor="middle" fill="#7aa2f7" font-size="22" font-weight="700">3 · build</text>
+  <text x="960.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Mgmt links</text>
+  <text x="960.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">OUT-OF-BAND</text>
+  <line x1="1130" y1="87.0" x2="1176" y2="87.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="1186" y="28" width="320" height="118" rx="12" fill="none" stroke="#7dcfff" stroke-width="2.5"/>
+  <text x="1346.0" y="68" text-anchor="middle" fill="#7dcfff" font-size="22" font-weight="700">4 · day0</text>
+  <text x="1346.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Bootstrap config</text>
+  <text x="1346.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">SSH · NETCONF · MGMT IP</text>
+  <path d="M1346.0,154 L1346.0,183.0 L188.0,183.0 L188.0,212" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="28" y="220" width="320" height="118" rx="12" fill="none" stroke="#7dcfff" stroke-width="2.5"/>
+  <text x="188.0" y="260" text-anchor="middle" fill="#7dcfff" font-size="22" font-weight="700">5 · boot</text>
+  <text x="188.0" y="288" text-anchor="middle" fill="#d7dde5" font-size="17">Start and wait</text>
+  <text x="188.0" y="314" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">UNTIL SSH ANSWERS</text>
+  <line x1="358" y1="279.0" x2="404" y2="279.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="414" y="220" width="320" height="118" rx="12" fill="none" stroke="#bb9af7" stroke-width="2.5"/>
+  <text x="574.0" y="260" text-anchor="middle" fill="#bb9af7" font-size="22" font-weight="700">6 · day1</text>
+  <text x="574.0" y="288" text-anchor="middle" fill="#d7dde5" font-size="17">Interface addressing</text>
+  <text x="574.0" y="314" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">LINK IPs</text>
+  <line x1="744" y1="279.0" x2="790" y2="279.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="800" y="220" width="320" height="118" rx="12" fill="none" stroke="#bb9af7" stroke-width="2.5"/>
+  <text x="960.0" y="260" text-anchor="middle" fill="#bb9af7" font-size="22" font-weight="700">7 · day2</text>
+  <text x="960.0" y="288" text-anchor="middle" fill="#d7dde5" font-size="17">OSPF</text>
+  <text x="960.0" y="314" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">UNDERLAY</text>
+  <line x1="1130" y1="279.0" x2="1176" y2="279.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="1186" y="220" width="320" height="118" rx="12" fill="none" stroke="#bb9af7" stroke-width="2.5"/>
+  <text x="1346.0" y="260" text-anchor="middle" fill="#bb9af7" font-size="22" font-weight="700">8 · day2</text>
+  <text x="1346.0" y="288" text-anchor="middle" fill="#d7dde5" font-size="17">BGP</text>
+  <text x="1346.0" y="314" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">OVERLAY</text>
+  <path d="M1346.0,346 L1346.0,375.0 L960.0,375.0 L960.0,404" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="800" y="412" width="320" height="118" rx="12" fill="none" stroke="#e0af68" stroke-width="2.5"/>
+  <text x="960.0" y="452" text-anchor="middle" fill="#e0af68" font-size="22" font-weight="700">9 · verify</text>
+  <text x="960.0" y="480" text-anchor="middle" fill="#d7dde5" font-size="17">PASS or FAIL</text>
+  <text x="960.0" y="506" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">CODE-DRIVEN CHECK</text>
+  <line x1="1130" y1="471.0" x2="1176" y2="471.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="1186" y="412" width="320" height="118" rx="12" fill="none" stroke="#f7768e" stroke-width="2.5"/>
+  <text x="1346.0" y="452" text-anchor="middle" fill="#f7768e" font-size="22" font-weight="700">fix → verify</text>
+  <text x="1346.0" y="480" text-anchor="middle" fill="#d7dde5" font-size="17">Diagnose and correct</text>
+  <text x="1346.0" y="506" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">MAX 3 ATTEMPTS</text>
+</svg></div>
+<p>Two decisions make this reliable:</p>
+<ul>
+<li><strong>Per-phase tool scoping</strong> — during <code>day0_bootstrap</code> the model cannot call <code>create_lab</code>, because that tool isn't bound for that phase. Constraints live in the system, not in the wording of a request.</li>
+<li><strong>Deterministic verification</strong> — after every phase, <em>code</em> (not the model) calls read-only tools and prints the facts: topology, config sizes, boot states, interface tables, OSPF/BGP counts.</li>
+</ul>
+<hr />
+<h2>6 · Tool inventory</h2>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'20px'}, 'flowchart': {'nodeSpacing':60,'rankSpacing':70,'padding':14}}}%%
+flowchart TB
+    subgraph CML["cml-mcp · 22 tools"]
+        CR["READ<br/>list_labs · get_lab · get_lab_topology<br/>check_lab_ready · get_node_config<br/>list_node_definitions"]
+        CB["BUILD<br/>create_lab · add_node · add_link<br/>apply_day0_config · duplicate_lab"]
+        CL["LIFECYCLE<br/>start_lab · stop_lab<br/>start_node · stop_node"]
+        CC2["CONFIG<br/>update_node_config<br/>replace_in_node_config · extract_configs"]
+        CD["DESTRUCTIVE<br/>wipe_node · set_node_ram<br/>delete_node · delete_lab"]
+    end
+
+    subgraph DEV["network-device-mcp · 13 tools"]
+        DR["READ<br/>check_reachability · run_show<br/>get_running_config · verify_day0<br/>check_ospf_neighbors · check_bgp_neighbors"]
+        DC["CONFIG<br/>send_config · configure_interface<br/>configure_acl · apply_acl · save_config"]
+        DP["PROTOCOLS<br/>configure_ospf · configure_bgp"]
+    end
+
+    classDef read fill:transparent,stroke:#9ece6a,stroke-width:2px,color:#9ece6a
+    classDef write fill:transparent,stroke:#7aa2f7,stroke-width:2px,color:#7aa2f7
+    classDef life fill:transparent,stroke:#7dcfff,stroke-width:2px,color:#7dcfff
+    classDef conf fill:transparent,stroke:#bb9af7,stroke-width:2px,color:#bb9af7
+    classDef danger fill:transparent,stroke:#f7768e,stroke-width:3px,color:#f7768e
+    class CR,DR read
+    class CB write
+    class CL life
+    class CC2,DC,DP conf
+    class CD danger
+
+    style CML fill:transparent,stroke:#7aa2f7,stroke-width:1px,color:#7aa2f7
+    style DEV fill:transparent,stroke:#bb9af7,stroke-width:1px,color:#bb9af7
+</pre></div>
+<hr />
+<h2>7 · File map</h2>
+<pre><code>mcp-servers/
+│
+├── README.md                          install and quick start
+├── PROJECT.md                         repository map, call chains, requirements
+├── architecture.md / .html            diagrams and design doctrine
+├── FILE_ARCHITECTURE.md / .html       component-to-file map
+├── TECHNICAL_OVERVIEW.md / .html      background, system, code, outcome
+├── ai_stack.svg                       diagram · AI stack
+├── workflow_phases.svg                diagram · nine-phase workflow
+├── safety_layers.svg                  diagram · safety layers
+├── lab_topology.svg                   diagram · machines and network
+├── .gitignore                         blocks .env, .venv/, __pycache__/, *.log
+│
+├── cml-mcp/                           MCP SERVER 1 · lab control plane
+│   ├── cml_mcp_server.py              22 tools · _resolve_lab · PROTECTED_LABS
+│   ├── day0_templates.py              Jinja bootstrap templates (IOS-XE, NX-OS)
+│   ├── test_cml.py                    raw controller connectivity check
+│   ├── test_mcp_client.py             minimal MCP host for protocol testing
+│   ├── .env                           CML_URL/USER/PASS, DAY0_* (never committed)
+│   ├── .env.example                   credential template
+│   ├── pyproject.toml · uv.lock       project definition
+│   └── README.md                      server documentation and tool table
+│
+├── network-device-mcp/                MCP SERVER 2 · device data plane
+│   ├── device_mcp_server.py           13 tools · _send_config_impl syntax guard
+│   ├── platforms/
+│   │   ├── __init__.py                PLATFORMS registry
+│   │   ├── iosxe.py                   IOS-XE render_* and parse_*
+│   │   └── nxos.py                    NX-OS render_* and parse_*
+│   ├── test_device_client.py          minimal MCP host for this server
+│   ├── .env                           DEVICE_USER/PASS (never committed)
+│   ├── .env.example
+│   ├── pyproject.toml · uv.lock
+│   └── README.md
+│
+└── local-host/                        HOSTS · the application layer
+    ├── hostio.py                      async terminal input (module, not a program)
+    ├── loop_host.py                   hand-written ReAct loop
+    ├── graph_host.py                  LangGraph prebuilt agent + interrupts
+    ├── graph_host_2_2.py              custom StateGraph
+    ├── graph_host_2_4.py              + SqliteSaver durable memory
+    ├── lab_build_graph.py             nine-phase workflow graph
+    ├── contexts/
+    │   └── cml_lab_context.md         standing knowledge → system message
+    ├── specs/
+    │   └── cml_mcp_test.md            target network → phase instruction
+    ├── conversations.sqlite           checkpointed threads (git-ignored)
+    ├── pyproject.toml · uv.lock
+    └── README.md
+</code></pre>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'20px'}, 'flowchart': {'nodeSpacing':60,'rankSpacing':70,'padding':14}}}%%
+flowchart TB
+    subgraph H["local-host/ · the application layer"]
+        HIO["hostio.py<br/>async terminal input"]
+        LH2["loop_host.py<br/>hand-written ReAct loop"]
+        GH["graph_host.py → _2_2 → _2_4<br/>LangGraph progression"]
+        LBG["lab_build_graph.py<br/>9-phase workflow"]
+        CTX["contexts/*.md<br/>lab knowledge"]
+        SPC["specs/*.md<br/>target network"]
+    end
+
+    subgraph C["cml-mcp/ · lab control plane"]
+        CS["cml_mcp_server.py<br/>22 tools · _resolve_lab · PROTECTED_LABS"]
+        DT["day0_templates.py<br/>Jinja · IOS-XE + NX-OS"]
+    end
+
+    subgraph N["network-device-mcp/ · device data plane"]
+        DS["device_mcp_server.py<br/>13 tools · _send_config_impl guard"]
+        PI["platforms/__init__.py<br/>registry"]
+        PX["platforms/iosxe.py"]
+        PN["platforms/nxos.py"]
+    end
+
+    HIO --> LH2 & GH & LBG
+    CTX --> LH2 & GH
+    SPC --> LBG
+    LH2 & GH & LBG --> CS & DS
+    CS --> DT
+    DS --> PI --> PX & PN
+
+    classDef host fill:transparent,stroke:#ff9e64,stroke-width:2px,color:#ff9e64
+    classDef data fill:transparent,stroke:#e0af68,stroke-width:2px,color:#e0af68
+    classDef cml fill:transparent,stroke:#7aa2f7,stroke-width:2px,color:#7aa2f7
+    classDef dev fill:transparent,stroke:#bb9af7,stroke-width:2px,color:#bb9af7
+    class HIO,LH2,GH,LBG host
+    class CTX,SPC data
+    class CS,DT cml
+    class DS,PI,PX,PN dev
+
+    style H fill:transparent,stroke:#ff9e64,stroke-width:1px,color:#ff9e64
+    style C fill:transparent,stroke:#7aa2f7,stroke-width:1px,color:#7aa2f7
+    style N fill:transparent,stroke:#bb9af7,stroke-width:1px,color:#bb9af7
+    linkStyle default stroke:#565f89,stroke-width:1.5px
+</pre></div>
+<p>Full per-file breakdown: <strong><a href="FILE_ARCHITECTURE.md">FILE_ARCHITECTURE.md</a></strong></p>
+<hr />
+<h2>8 · Execution walkthrough</h2>
+<p>What follows is a step-by-step trace of one command — which file runs, which function executes, and
+what it produces.</p>
+<pre><code class="language-bash">uv run loop_host.py --model gpt-oss:20b --context contexts/cml_lab_context.md
+</code></pre>
+<h3>Step 1 · Imports — <code>loop_host.py</code></h3>
+<pre><code class="language-python">from hostio import ask, read_message      # terminal input helpers
+from fastmcp import Client                # the MCP client class
+from fastmcp.client.transports import StdioTransport
+from ollama import Client as OllamaClient # the local model
+</code></pre>
+<p><code>hostio.py</code> is a <strong>module, not a program</strong> — it has no <code>if __name__ == "__main__":</code> block, so it
+cannot be run on its own. It exists to be imported. <code>loop_host.py</code> is the entry point.</p>
+<h3>Step 2 · Server definitions — <code>loop_host.py</code></h3>
+<pre><code class="language-python">SERVERS = {
+    &quot;cml&quot;:    (&quot;/home/sushil/mcp-servers/cml-mcp&quot;, &quot;cml_mcp_server.py&quot;),
+    &quot;netdev&quot;: (&quot;/home/sushil/mcp-servers/network-device-mcp&quot;, &quot;device_mcp_server.py&quot;),
+}
+</code></pre>
+<p>This is the only place the two servers are named. Everything downstream is generic.</p>
+<h3>Step 3 · Spawn the servers — one MCP client per server</h3>
+<pre><code class="language-python">clients = {
+    name: Client(StdioTransport(command=&quot;uv&quot;,
+                 args=[&quot;--directory&quot;, directory, &quot;run&quot;, script]))
+    for name, (directory, script) in SERVERS.items()
+}
+async with clients[&quot;cml&quot;], clients[&quot;netdev&quot;]:
+</code></pre>
+<p>Entering that context manager performs four actions per server: launch the script as a child
+process, connect to its stdin and stdout, send the <code>initialize</code> handshake, and hold the pipe open
+for the session. The result is one host process with two children:</p>
+<pre><code>loop_host.py                      the program in your terminal
+  ├── cml_mcp_server.py           child · talks to CML over HTTPS
+  └── device_mcp_server.py        child · talks to devices over SSH
+</code></pre>
+<h3>Step 4 · Collect and merge the tool catalogues</h3>
+<pre><code class="language-python">for name, c in clients.items():
+    tools = await c.list_tools()              # tools/list over JSON-RPC
+    for t in tools:
+        routing[t.name] = c                   # remember which client owns this tool
+    ollama_tools += to_ollama_tools(tools)    # convert schema to the model's format
+</code></pre>
+<p><code>routing</code> is the key structure — the host's dispatch table:</p>
+<table>
+<thead>
+<tr>
+<th>Tool name</th>
+<th>Owning client</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>list_labs</code>, <code>apply_day0_config</code>, …</td>
+<td>cml</td>
+</tr>
+<tr>
+<td><code>configure_ospf</code>, <code>check_bgp_neighbors</code>, …</td>
+<td>netdev</td>
+</tr>
+</tbody>
+</table>
+<h3>Step 5 · The loop</h3>
+<pre><code class="language-python">user = await read_message()                   # hostio.py handles typing and paste
+messages.append({&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: user})
+
+resp = ollama.chat(model=model, messages=messages, tools=ollama_tools)
+</code></pre>
+<p>If the reply contains tool calls:</p>
+<pre><code class="language-python">if name not in READ_TOOLS:
+    decision = await ask_approval(writes)          # hostio.ask() under the hood
+res = await routing[name].call_tool(name, fargs)   # routed to the correct child
+messages.append({&quot;role&quot;: &quot;tool&quot;, &quot;name&quot;: name, &quot;content&quot;: ...})
+</code></pre>
+<p>…then back to <code>ollama.chat</code> with the result appended, repeating until the model stops requesting
+tools or the step cap is reached.</p>
+<h3>Which file does what</h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Runs as</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hostio.py</code></td>
+<td>imported module</td>
+<td>reads input; provides <code>read_message()</code> and <code>ask()</code></td>
+</tr>
+<tr>
+<td><code>loop_host.py</code></td>
+<td>the program</td>
+<td>HOST: spawns servers, holds two MCP clients, merges tools, runs the loop, gates writes, routes calls</td>
+</tr>
+<tr>
+<td><code>cml_mcp_server.py</code></td>
+<td>child process</td>
+<td>SERVER: 22 tools → virl2_client → CML controller</td>
+</tr>
+<tr>
+<td><code>device_mcp_server.py</code></td>
+<td>child process</td>
+<td>SERVER: 13 tools → Netmiko → devices</td>
+</tr>
+<tr>
+<td><code>contexts/cml_lab_context.md</code></td>
+<td>read as text</td>
+<td>appended to the system prompt</td>
+</tr>
+</tbody>
+</table>
+<h3>The three MCP roles, located in the code</h3>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Where it lives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Host</td>
+<td><code>loop_host.py</code> — the application: model loop, gates, interface</td>
+</tr>
+<tr>
+<td>Client</td>
+<td>the two <code>Client(...)</code> objects <strong>inside</strong> <code>loop_host.py</code>, one per server</td>
+</tr>
+<tr>
+<td>Server</td>
+<td><code>cml_mcp_server.py</code> and <code>device_mcp_server.py</code> — separate processes</td>
+</tr>
+</tbody>
+</table>
+<p>A host contains clients. Swapping <code>loop_host.py</code> for <code>lab_build_graph.py</code> changes the host while the
+servers remain untouched — which is the practical benefit of the protocol.</p>
+<h3>The same trace for the workflow host</h3>
+<p><code>lab_build_graph.py</code> follows the identical five steps, with three differences:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th><code>loop_host.py</code></th>
+<th><code>lab_build_graph.py</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3 · spawn</td>
+<td><code>Client(StdioTransport(...))</code> per server</td>
+<td><code>MultiServerMCPClient(MCP_CONFIG)</code> with persistent sessions</td>
+</tr>
+<tr>
+<td>4 · catalogue</td>
+<td>manual schema conversion and a routing table</td>
+<td><code>load_mcp_tools()</code> returns ready-to-bind tools; binding is per phase</td>
+</tr>
+<tr>
+<td>5 · loop</td>
+<td>one hand-written <code>while</code> loop</td>
+<td>a compiled graph whose nodes are phases, with a verify-to-fix retry edge</td>
+</tr>
+</tbody>
+</table>
+<h3>One practical consequence</h3>
+<p>Because the servers are child processes started when the host launches, <strong>editing a server file has
+no effect until the host is restarted</strong>. The running child keeps the code it was started with. This
+accounts for several apparent bugs during development that were in fact stale processes.</p>
+<hr />
+<h2>9 · Process model</h2>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'20px'}, 'flowchart': {'nodeSpacing':60,'rankSpacing':70,'padding':14}}}%%
+flowchart LR
+    subgraph W["W11 · 192.168.89.102"]
+        OLL["ollama serve :11434"]
+    end
+    subgraph U["UbuntuPro · 192.168.89.98"]
+        HP["host process"]
+        C1["child · cml_mcp_server.py"]
+        C2["child · device_mcp_server.py"]
+    end
+    subgraph CM["CML VM · 192.168.89.100"]
+        CTL["controller + lab VMs"]
+    end
+
+    HP -->|"HTTP /api/chat"| OLL
+    HP -->|"stdio JSON-RPC"| C1
+    HP -->|"stdio JSON-RPC"| C2
+    C1 -->|"HTTPS /api/v0 · JWT"| CTL
+    C2 -->|"SSH :22"| CTL
+
+    classDef w fill:transparent,stroke:#e0af68,stroke-width:2px,color:#e0af68
+    classDef u fill:transparent,stroke:#ff9e64,stroke-width:2px,color:#ff9e64
+    classDef c fill:transparent,stroke:#7aa2f7,stroke-width:2px,color:#7aa2f7
+    class OLL w
+    class HP,C1,C2 u
+    class CTL c
+
+    style W fill:transparent,stroke:#e0af68,stroke-width:1px,color:#e0af68
+    style U fill:transparent,stroke:#ff9e64,stroke-width:1px,color:#ff9e64
+    style CM fill:transparent,stroke:#7aa2f7,stroke-width:1px,color:#7aa2f7
+
+    linkStyle 0 stroke:#e0af68,stroke-width:2px
+    linkStyle 1 stroke:#9ece6a,stroke-width:2px
+    linkStyle 2 stroke:#9ece6a,stroke-width:2px
+    linkStyle 3 stroke:#7aa2f7,stroke-width:2px
+    linkStyle 4 stroke:#f7768e,stroke-width:2px
+</pre></div>
+<ul>
+<li>Servers are <strong>child processes</strong> of the host, launched with <code>uv run</code> so each uses its own virtual environment. Editing a server file has no effect until the host restarts — the running process keeps its old code.</li>
+<li>stdio transport requires host and server on the same machine; a remote server would use HTTP/SSE.</li>
+<li>The host holds <strong>no credentials</strong>; each server loads only its own <code>.env</code>, from its own directory.</li>
+</ul>
+<hr />
+<h2>10 · AI orchestration</h2>
+<p>Orchestration is the layer that decides <strong>what runs when</strong>: the order of steps, the routing between
+model, tools and human, the retry policy, and which capabilities are available at each stage. The
+model contributes a decision at each step; orchestration governs everything around it.</p>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'21px'}, 'flowchart': {'nodeSpacing':55,'rankSpacing':70,'padding':18}}}%%
+flowchart TB
+    A["APPLICATION<br/>user interface, input handling"]
+    O["ORCHESTRATION<br/>sequence · routing · retries<br/>approvals · tool availability"]
+    M["MODEL<br/>chooses the next action"]
+    T["TOOLS<br/>two MCP servers"]
+
+    A --> O
+    O <--> M
+    O --> T
+    T --> O
+
+    classDef app fill:transparent,stroke:#ff9e64,stroke-width:2.5px,color:#ff9e64
+    classDef orc fill:transparent,stroke:#bb9af7,stroke-width:3.5px,color:#bb9af7
+    classDef mod fill:transparent,stroke:#e0af68,stroke-width:2.5px,color:#e0af68
+    classDef tls fill:transparent,stroke:#7aa2f7,stroke-width:2.5px,color:#7aa2f7
+    class A app
+    class O orc
+    class M mod
+    class T tls
+    linkStyle default stroke:#565f89,stroke-width:2.5px
+</pre></div>
+<h3>Implemented twice</h3>
+<table>
+<thead>
+<tr>
+<th>Approach</th>
+<th>File</th>
+<th>What it provides</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hand-written loop</td>
+<td><code>local-host/loop_host.py</code></td>
+<td>sequencing, tool routing across two servers, approval gate, step cap</td>
+</tr>
+<tr>
+<td>Graph orchestration</td>
+<td><code>local-host/lab_build_graph.py</code></td>
+<td>explicit phase order, conditional branching, retry loop, per-phase tool scoping, durable state</td>
+</tr>
+</tbody>
+</table>
+<h3>What orchestration decides, with the code that decides it</h3>
+<p><strong>Sequence</strong> — the phase order is declared, not improvised:</p>
+<pre><code class="language-python">g.add_edge(START, selected[0])
+for a, b in zip(selected, selected[1:]):
+    g.add_edge(a, b)
+</code></pre>
+<p><strong>Branching and retries</strong> — a pure rule, evaluated without the model:</p>
+<pre><code class="language-python">def route_after_verify(state):
+    if state.get(&quot;aborted&quot;) or state[&quot;verified&quot;] or state[&quot;fix_count&quot;] &gt;= MAX_FIX:
+        return &quot;report&quot;
+    return &quot;fix&quot;
+
+g.add_conditional_edges(&quot;verify&quot;, route_after_verify, {&quot;fix&quot;: &quot;fix&quot;, &quot;report&quot;: &quot;report&quot;})
+g.add_edge(&quot;fix&quot;, &quot;verify&quot;)        # verify -&gt; fix -&gt; verify, capped at three attempts
+</code></pre>
+<p><strong>Routing</strong> — in the hand-written host, choosing which MCP server owns a call:</p>
+<pre><code class="language-python">res = await routing[name].call_tool(name, fargs)
+</code></pre>
+<p><strong>Capability control</strong> — which tools exist at this step:</p>
+<pre><code class="language-python">subset = [tools_by_name[n] for n in allowed if n in tools_by_name]
+llm_with_tools = llm.bind_tools(subset)
+</code></pre>
+<p><strong>Human-in-the-loop</strong> — approval is an orchestration decision, not a model decision:</p>
+<pre><code class="language-python">approved, reason = await gate(calls)
+</code></pre>
+<h3>Why it matters here</h3>
+<p>A single open-ended request to a small model produced unreliable multi-step builds. The same model,
+driven by an orchestrator that fixes the order, narrows the tools per step, verifies in code and
+retries on failure, completed the full build. The capability came from the orchestration layer, not
+from a better prompt or a larger model.</p>
+<hr />
+<h2>11 · Prompt engineering</h2>
+<p>Every turn, the host assembles one message list from five sources and sends it to the model. Those
+sources live in different files because they change at different rates — but they all land in the
+same context window, in a defined order.</p>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'22px'}, 'flowchart': {'nodeSpacing':50,'rankSpacing':70,'padding':18}}}%%
+flowchart TB
+    R["standing rules<br/>BASE_RULES / SYSTEM_PROMPT<br/>changes rarely"]
+    C["lab knowledge<br/>contexts/cml_lab_context.md<br/>changes when the lab changes"]
+    S["target network<br/>specs/cml_mcp_test.md<br/>changes per build"]
+    I["phase instruction<br/>PHASES table entry<br/>changes every phase"]
+    T["tool descriptions<br/>docstrings on each mcp.tool<br/>only this phase's tools"]
+    H["conversation so far<br/>assistant replies + tool results"]
+
+    R --> CTX
+    C --> CTX
+    S --> CTX
+    I --> CTX
+    T --> CTX
+    H --> CTX
+
+    CTX["CONTEXT WINDOW<br/>system message · user message<br/>tool schemas · prior turns"]
+    CTX --> M["model decides the next tool call"]
+
+    classDef rules fill:transparent,stroke:#e0af68,stroke-width:2.5px,color:#e0af68
+    classDef data fill:transparent,stroke:#7dcfff,stroke-width:2.5px,color:#7dcfff
+    classDef tool fill:transparent,stroke:#7aa2f7,stroke-width:2.5px,color:#7aa2f7
+    classDef ctx fill:transparent,stroke:#bb9af7,stroke-width:3.5px,color:#bb9af7
+    classDef out fill:transparent,stroke:#9ece6a,stroke-width:3px,color:#9ece6a
+    class R,I rules
+    class C,S,H data
+    class T tool
+    class CTX ctx
+    class M out
+    linkStyle default stroke:#565f89,stroke-width:2px
+</pre></div>
+<h3>Techniques used, and where they live</h3>
+<table>
+<thead>
+<tr>
+<th>Technique</th>
+<th>Purpose</th>
+<th>Location</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Role / system prompt</td>
+<td>establishes the agent's job and standing rules</td>
+<td><code>BASE_RULES</code> in <code>lab_build_graph.py</code>; <code>SYSTEM_PROMPT</code> in the other hosts</td>
+</tr>
+<tr>
+<td>Constraint prompting</td>
+<td>forbids known failure behaviours ("copy values verbatim", "never invent arguments")</td>
+<td>same constants</td>
+</tr>
+<tr>
+<td>Task decomposition</td>
+<td>one narrow instruction per phase instead of one large task</td>
+<td>the <code>instruction</code> key of each <code>PHASES</code> entry</td>
+</tr>
+<tr>
+<td>Tool descriptions</td>
+<td>tells the model what a tool does and when to use it</td>
+<td>docstrings under every <code>@mcp.tool()</code> in both servers</td>
+</tr>
+<tr>
+<td>Context injection</td>
+<td>supplies device inventory and operational rules without repeating them per request</td>
+<td><code>contexts/*.md</code>, loaded via <code>--context</code></td>
+</tr>
+<tr>
+<td>Structured output</td>
+<td>makes a reply machine-readable</td>
+<td>the verify phase ends <code>VERDICT: PASS</code> or <code>VERDICT: FAIL</code>, parsed in <code>make_phase_node()</code></td>
+</tr>
+<tr>
+<td>Negative instruction</td>
+<td>closes an escape hatch the model was taking</td>
+<td>"An existing lab is NOT a reason to stop — resume at step 3"</td>
+</tr>
+<tr>
+<td>Tool scoping</td>
+<td>removes irrelevant options entirely</td>
+<td><code>tools</code> key of each <code>PHASES</code> entry, bound with <code>llm.bind_tools(subset)</code></td>
+</tr>
+</tbody>
+</table>
+<h3>Examples of instruction changes and the failures they fixed</h3>
+<table>
+<thead>
+<tr>
+<th>Rule added</th>
+<th>Behaviour it corrected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>copy user-specified values verbatim</td>
+<td>ACL renamed and its rules rewritten by the model</td>
+</tr>
+<tr>
+<td>do not pass username, password, domain, ntp or dns</td>
+<td>invented credentials overwrote the configured defaults</td>
+</tr>
+<tr>
+<td>refer to the lab by title, never by UUID</td>
+<td>36-character identifiers were mis-copied</td>
+</tr>
+<tr>
+<td>never repeat a failed call with identical arguments</td>
+<td>the same rejected command pushed sixteen times</td>
+</tr>
+<tr>
+<td>do only what this phase asks</td>
+<td>the bootstrap phase began re-creating the lab</td>
+</tr>
+<tr>
+<td>an existing lab means resume, not stop</td>
+<td>the build phase exited on finding its own lab</td>
+</tr>
+<tr>
+<td>host is the management IP, never a device name</td>
+<td>several turns wasted guessing identifiers</td>
+</tr>
+</tbody>
+</table>
+<h3>Standing context versus per-task specification</h3>
+<p>Two different files feed the model, with different lifetimes:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Kind of knowledge</th>
+<th>Slot it occupies</th>
+<th>Changes when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>contexts/cml_lab_context.md</code></td>
+<td>standing — what exists, what is forbidden</td>
+<td>appended to the <strong>system message</strong>, present in every turn</td>
+<td>the lab or the operating rules change</td>
+</tr>
+<tr>
+<td><code>specs/cml_mcp_test.md</code></td>
+<td>per task — what to build this time</td>
+<td>prefixed to the <strong>phase instruction</strong> in the user message</td>
+<td>a different network is required</td>
+</tr>
+</tbody>
+</table>
+<p>The context file is loaded with <code>--context</code> and concatenated into the system prompt:</p>
+<pre><code class="language-python">system += &quot;\n\n# Lab context\n&quot; + ctx.read_text()
+</code></pre>
+<p>This is why a request such as "check OSPF on sw3" resolves without an address being supplied — the
+inventory reached the model through the system message rather than the request.</p>
+<p>Which hosts load it:</p>
+<table>
+<thead>
+<tr>
+<th>Host</th>
+<th>Standing context</th>
+<th>Task specification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>loop_host.py</code></td>
+<td><code>--context</code></td>
+<td>supplied in conversation</td>
+</tr>
+<tr>
+<td><code>graph_host.py</code>, <code>graph_host_2_2.py</code>, <code>graph_host_2_4.py</code></td>
+<td><code>--context</code></td>
+<td>supplied in conversation</td>
+</tr>
+<tr>
+<td><code>lab_build_graph.py</code></td>
+<td><code>--context</code></td>
+<td><code>--spec</code></td>
+</tr>
+</tbody>
+</table>
+<p>The context file also carries operating rules that no specification contains — never modify
+Loopback0 on a running device, never save configuration without instruction, never apply an ACL to a
+management interface. Those belong to the environment rather than to any single build, which is why
+they live in the standing context.</p>
+<h3>The limit of prompting</h3>
+<p>Instructions steer behaviour; they do not enforce it. When a model repeatedly sent IOS-XE syntax to
+an NX-OS device, additional wording did not stop it — a syntax guard inside the tool did. The same
+applies to phase discipline: the reliable fix was not a better sentence but removing the unwanted
+tools from that phase's tool set.</p>
+<p><strong>Prompting sets intent; code sets limits. Anything that must never happen belongs in code.</strong></p>
+<hr />
+<h2>12 · Safety design</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1534 366" width="100%" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker>
+  </defs>
+  <rect x="28" y="28" width="320" height="118" rx="12" fill="none" stroke="#9ece6a" stroke-width="2.5"/>
+  <text x="188.0" y="68" text-anchor="middle" fill="#9ece6a" font-size="22" font-weight="700">request</text>
+  <text x="188.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Natural language</text>
+  <text x="188.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">ENTRY POINT</text>
+  <line x1="358" y1="87.0" x2="404" y2="87.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="414" y="28" width="320" height="118" rx="12" fill="none" stroke="#e0af68" stroke-width="2.5"/>
+  <text x="574.0" y="68" text-anchor="middle" fill="#e0af68" font-size="22" font-weight="700">tool scoping</text>
+  <text x="574.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Phase sees 2-5 tools</text>
+  <text x="574.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">OPTIONS REMOVED</text>
+  <line x1="744" y1="87.0" x2="790" y2="87.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="800" y="28" width="320" height="118" rx="12" fill="none" stroke="#e0af68" stroke-width="2.5"/>
+  <text x="960.0" y="68" text-anchor="middle" fill="#e0af68" font-size="22" font-weight="700">tool shape</text>
+  <text x="960.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Atomic sequences</text>
+  <text x="960.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">SERVER-SIDE DELTAS</text>
+  <line x1="1130" y1="87.0" x2="1176" y2="87.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="1186" y="28" width="320" height="118" rx="12" fill="none" stroke="#f7768e" stroke-width="2.5"/>
+  <text x="1346.0" y="68" text-anchor="middle" fill="#f7768e" font-size="22" font-weight="700">server guards</text>
+  <text x="1346.0" y="96" text-anchor="middle" fill="#d7dde5" font-size="17">Platform syntax check</text>
+  <text x="1346.0" y="122" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">PROTECTED RESOURCES</text>
+  <path d="M1346.0,154 L1346.0,183.0 L574.0,183.0 L574.0,212" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="414" y="220" width="320" height="118" rx="12" fill="none" stroke="#f7768e" stroke-width="2.5"/>
+  <text x="574.0" y="260" text-anchor="middle" fill="#f7768e" font-size="22" font-weight="700">human gate</text>
+  <text x="574.0" y="288" text-anchor="middle" fill="#d7dde5" font-size="17">Approve every write</text>
+  <text x="574.0" y="314" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">YES · NO · ABORT</text>
+  <line x1="744" y1="279.0" x2="790" y2="279.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="800" y="220" width="320" height="118" rx="12" fill="none" stroke="#e0af68" stroke-width="2.5"/>
+  <text x="960.0" y="260" text-anchor="middle" fill="#e0af68" font-size="22" font-weight="700">runaway guard</text>
+  <text x="960.0" y="288" text-anchor="middle" fill="#d7dde5" font-size="17">Same failing write ×3</text>
+  <text x="960.0" y="314" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">AUTO-DENIED</text>
+  <line x1="1130" y1="279.0" x2="1176" y2="279.0" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)"/>
+  <rect x="1186" y="220" width="320" height="118" rx="12" fill="none" stroke="#9ece6a" stroke-width="2.5"/>
+  <text x="1346.0" y="260" text-anchor="middle" fill="#9ece6a" font-size="22" font-weight="700">execute → verify</text>
+  <text x="1346.0" y="288" text-anchor="middle" fill="#d7dde5" font-size="17">Read the device back</text>
+  <text x="1346.0" y="314" text-anchor="middle" fill="#8b96a5" font-size="13.5" letter-spacing="1.2">NOT THE MODEL'S CLAIM</text>
+</svg></div>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Mechanism</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>tool design</td>
+<td>dangerous sequences are atomic</td>
+<td><code>set_node_ram</code> embeds stop-check → extract → verify → wipe → patch</td>
+</tr>
+<tr>
+<td>tool design</td>
+<td>bulk data stays server-side</td>
+<td><code>replace_in_node_config</code> edits a 15 KB config without it entering the model's context</td>
+</tr>
+<tr>
+<td>tool design</td>
+<td>human-readable identifiers</td>
+<td>every lab tool accepts a <strong>title</strong>, because models mis-copy 36-char UUIDs</td>
+</tr>
+<tr>
+<td>server guard</td>
+<td>platform syntax</td>
+<td>IOS-XE commands are refused before an SSH session to an NX-OS device is opened</td>
+</tr>
+<tr>
+<td>server guard</td>
+<td>protected resources</td>
+<td><code>PROTECTED_LABS</code> blocks deletion regardless of prompt or <code>confirm=true</code></td>
+</tr>
+<tr>
+<td>host gate</td>
+<td>approval on writes</td>
+<td>every config change shown as <code>[WRITE] tool(args)</code> before it runs</td>
+</tr>
+<tr>
+<td>host gate</td>
+<td>runaway detection</td>
+<td>identical failing write 3× → auto-denied with a corrective message</td>
+</tr>
+<tr>
+<td>everywhere</td>
+<td>errors as data</td>
+<td>tools return <code>{"error": …, "available": […]}</code> so the model self-corrects</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Honest boundary:</strong> MCP is a <em>convenience</em> boundary, not a security boundary. An agent with shell access on the same machine can read the <code>.env</code> files directly. Real credential isolation needs an OS boundary — a separate user, or a secrets manager.</p>
+<hr />
+<h2>13 · Design doctrine — earned, not assumed</h2>
+<ol>
+<li><strong>Encode dangerous sequences as one tool.</strong> If steps must not be reordered, they must not be separate tools.</li>
+<li><strong>Never make a model handle opaque identifiers.</strong> UUIDs get mangled; accept names and resolve server-side.</li>
+<li><strong>Never name a tool parameter <code>config</code>.</strong> LangChain reserves that keyword and silently drops the value.</li>
+<li><strong>Tools must never raise.</strong> A crash teaches the model nothing; a structured error with the valid options teaches it everything.</li>
+<li><strong>Keep bulk data out of the model.</strong> Server-side find/replace beats full-text round-trips — otherwise the agent will route around the tool entirely.</li>
+<li><strong>Scope tools per phase.</strong> The cheapest way to stop a small model wandering is to not give it the option.</li>
+<li><strong>Verify in code, not in prose.</strong> A model can claim success; a <code>show</code> command run by your own code cannot.</li>
+<li><strong>Docstrings are the agent-facing API.</strong> Usage order, warnings and refusal rules belong there.</li>
+<li><strong>Reads may repeat; writes may not.</strong> Polling is legitimate — a runaway guard that blocks it breaks boot waits.</li>
+<li><strong>Restart after editing a server.</strong> The running child process keeps its old code — the most common false bug in this project.</li>
+</ol>
+<hr />
+<h2>14 · Measured results</h2>
+<p>Identical tasks, identical tools, different brains:</p>
+<table>
+<thead>
+<tr>
+<th>Brain</th>
+<th>Outcome</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude (Claude Code)</td>
+<td>drove the whole multi-phase build reliably</td>
+</tr>
+<tr>
+<td>gpt-oss:20b (local)</td>
+<td>executes single tools well; on long builds forgets phase boundaries, mangles UUIDs, occasionally emits invalid JSON — workable <strong>with</strong> the guard rails above</td>
+</tr>
+<tr>
+<td>qwen3-coder:30b</td>
+<td>emitted tool calls as plain text rather than structured calls — unreliable</td>
+</tr>
+<tr>
+<td>deepseek-coder-v2:16b</td>
+<td>no tool-calling support</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Final build achieved on local inference:</strong> empty controller → 5-node topology → day-0 bootstrap → boot → six point-to-point interfaces → <strong>6 OSPF adjacencies FULL</strong> → <strong>6 eBGP sessions Established over loopback peering</strong>, with a human approving every write.</p>
+<p><strong>Conclusion:</strong> on-prem agentic network automation is viable today, provided the system is engineered for a weaker brain — small phases, few tools per phase, human-readable identifiers, deterministic verification, and guards that make wrong actions impossible rather than merely discouraged.</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({
+    startOnLoad:true, theme:"dark", securityLevel:"loose",
+    themeVariables:{
+      darkMode:true, fontFamily:'-apple-system,"Segoe UI",Roboto,sans-serif',
+      fontSize:"20px", background:"transparent",
+      lineColor:"#565f89", textColor:"#d7dde5",
+      mainBkg:"transparent", nodeBorder:"#7aa2f7",
+      actorBkg:"transparent", actorBorder:"#7aa2f7", actorTextColor:"#d7dde5",
+      signalColor:"#7aa2f7", signalTextColor:"#d7dde5",
+      noteBkgColor:"transparent", noteBorderColor:"#e0af68", noteTextColor:"#e0af68",
+      sequenceNumberColor:"#10161d", labelBoxBkgColor:"transparent",
+      clusterBkg:"transparent", clusterBorder:"#565f89"
+    },
+    flowchart:{ curve:"basis", nodeSpacing:60, rankSpacing:75, padding:16, useMaxWidth:false },
+    sequence:{ actorMargin:70, width:190, height:52, mirrorActors:false,
+               messageFontSize:17, actorFontSize:19, noteFontSize:16, useMaxWidth:false }
+  });
+</script>
+</body>
+</html>

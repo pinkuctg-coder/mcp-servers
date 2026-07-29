@@ -2,15 +2,15 @@
 
   2.1  persistent MCP sessions + prebuilt ReAct agent
   2.3  interrupt_before=["tools"] -> graph PAUSES before every tool batch:
-        - read-only calls are auto-approved and resumed
-        - write/destructive calls wait for your y / n / a
-        - repeated identical calls are auto-denied (runaway guard)
+         - read-only calls are auto-approved and resumed
+         - write/destructive calls wait for your y / n / a
+         - repeated identical calls are auto-denied (runaway guard)
 
 The pause is real graph state (checkpointed), not an input() inside a loop:
 the run can be inspected, denied, or resumed later.
 
 TIP: run with stderr redirected so MCP server logs don't clutter the chat:
-    uv run graph_host.py --model gpt-oss:20b --context cml_lab_context.md 2>~/mcp_host.log
+     uv run graph_host.py --model gpt-oss:20b --context cml_lab_context.md 2>~/mcp_host.log
 """
 import argparse
 import asyncio
@@ -35,13 +35,13 @@ MCP_CONFIG = {
     "cml": {
         "command": "uv",
         "args": ["--directory", "/home/sushil/mcp-servers/cml-mcp",
-                "run", "cml_mcp_server.py"],
+                 "run", "cml_mcp_server.py"],
         "transport": "stdio",
     },
     "netdev": {
         "command": "uv",
         "args": ["--directory", "/home/sushil/mcp-servers/network-device-mcp",
-                "run", "device_mcp_server.py"],
+                 "run", "device_mcp_server.py"],
         "transport": "stdio",
     },
 }
@@ -86,8 +86,8 @@ async def gate(tool_calls, history: deque) -> tuple[bool, str]:
         sig = (tc["name"], repr(tc["args"]))
         if history.count(sig) >= REPEAT_LIMIT:
             return False, (f"Auto-denied: '{tc['name']}' was already called with "
-                        f"these exact arguments {REPEAT_LIMIT}+ times and failed. "
-                        f"Change the approach or ask the user.")
+                           f"these exact arguments {REPEAT_LIMIT}+ times and failed. "
+                           f"Change the approach or ask the user.")
 
     writes = [tc["name"] for tc in tool_calls if tc["name"] not in READ_TOOLS]
     if not writes:
@@ -103,12 +103,12 @@ async def gate(tool_calls, history: deque) -> tuple[bool, str]:
             return True, "approved by human"
         if answer in ("n", "no"):
             return False, ("Denied by human. Skip this action and continue with "
-                        "the rest of the task if possible; otherwise summarise "
-                        "what is left and stop.")
+                           "the rest of the task if possible; otherwise summarise "
+                           "what is left and stop.")
         if answer in ("a", "abort"):
             return False, ("Human aborted the whole request. Stop immediately and "
-                        "report what was done so far. Do not ask follow-up "
-                        "questions.")
+                           "report what was done so far. Do not ask follow-up "
+                           "questions.")
         print("  please answer y, n, or a")
 
 
@@ -135,7 +135,8 @@ async def main() -> None:
         tools = await load_mcp_tools(cml_s) + await load_mcp_tools(net_s)
         print(f"== {len(tools)} tools loaded from {len(MCP_CONFIG)} MCP servers ==")
 
-        llm = ChatOllama(model=args.model, base_url=OLLAMA_URL, temperature=0)
+        llm = ChatOllama(model=args.model, base_url=OLLAMA_URL, temperature=0,
+                         num_ctx=32768)
         agent = create_react_agent(
             llm, tools,
             prompt=system,
@@ -143,7 +144,7 @@ async def main() -> None:
             interrupt_before=["tools"],      # PAUSE before every tool batch
         )
         config = {"configurable": {"thread_id": args.thread},
-                "recursion_limit": 40}
+                  "recursion_limit": 40}
 
         print(f"== brain: {args.model} @ {OLLAMA_URL} ==")
         print(f"== thread: {args.thread} | gate: write tools need approval ==")
@@ -182,11 +183,11 @@ async def main() -> None:
                     print(f"  ✗ {reason}")
                     # answer the model as if the tools node ran and refused
                     denials = [ToolMessage(content=reason,
-                                        name=tc["name"],
-                                        tool_call_id=tc["id"])
-                            for tc in pending]
+                                           name=tc["name"],
+                                           tool_call_id=tc["id"])
+                               for tc in pending]
                     await agent.aupdate_state(config, {"messages": denials},
-                                            as_node="tools")
+                                              as_node="tools")
                     payload = None
 
             snap = await agent.aget_state(config)

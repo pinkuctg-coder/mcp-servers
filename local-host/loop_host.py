@@ -174,7 +174,8 @@ async def main() -> None:
 
             abort_turn = False
             for _ in range(MAX_STEPS_PER_TURN):   # agentic loop for one turn
-                resp = ollama.chat(model=model, messages=messages, tools=ollama_tools)
+                resp = ollama.chat(model=model, messages=messages, tools=ollama_tools,
+                                   options={"num_ctx": 32768})
                 msg = resp["message"]
                 messages.append(msg)
 

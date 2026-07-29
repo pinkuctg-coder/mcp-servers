@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>File architecture — component map</title>
+<style>
+  :root{
+    --bg:#10161d; --ink:#d7dde5; --dim:#98a3b3; --line:#2a3543;
+    --blue:#7aa2f7; --green:#9ece6a; --amber:#e0af68; --purple:#bb9af7;
+    --red:#f7768e; --cyan:#7dcfff; --orange:#ff9e64;
+  }
+  *{box-sizing:border-box}
+  body{
+    background:var(--bg); color:var(--ink); margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    font-size:18px; line-height:1.7;
+  }
+  .page{max-width:1600px; margin:0 auto; padding:48px 56px 120px}
+  h1{font-size:40px; line-height:1.2; margin:0 0 8px; color:#fff; letter-spacing:-.02em}
+  h2{font-size:28px; margin:56px 0 16px; padding-bottom:10px;
+     border-bottom:2px solid var(--line); color:var(--cyan)}
+  h3{font-size:22px; margin:32px 0 12px; color:var(--amber)}
+  p{margin:14px 0; max-width:110ch}
+  a{color:var(--blue)}
+  code{background:#0c1117; border:1px solid var(--line); border-radius:5px;
+       padding:2px 7px; font-size:16px; color:#a8d4c8;
+       font-family:"JetBrains Mono",Consolas,ui-monospace,monospace}
+  pre code{display:block; padding:16px; overflow-x:auto; line-height:1.5}
+  table{width:100%; border-collapse:collapse; margin:20px 0; font-size:17px}
+  th{background:#182230; color:var(--dim); text-align:left; padding:12px 14px;
+     font-size:14px; letter-spacing:.09em; text-transform:uppercase;
+     border-bottom:2px solid var(--line)}
+  td{padding:12px 14px; border-top:1px solid var(--line); vertical-align:top}
+  tr:hover td{background:rgba(122,162,247,.05)}
+  ul,ol{max-width:110ch; padding-left:26px}
+  li{margin:8px 0}
+  strong{color:#fff}
+  hr{border:0; border-top:1px solid var(--line); margin:48px 0}
+  blockquote{border-left:3px solid var(--amber); margin:18px 0; padding:4px 20px; color:var(--dim)}
+  .diagram{margin:28px 0; padding:28px 20px; border:1px solid var(--line);
+           border-radius:10px; overflow-x:auto}
+  .mermaid{text-align:center}
+  .mermaid svg{max-width:100%; height:auto}
+  .mermaid .nodeLabel,.mermaid .edgeLabel,.mermaid .label{font-size:19px !important}
+  .mermaid .cluster-label,.mermaid .cluster text{font-size:19px !important; font-weight:700}
+  .mermaid .messageText,.mermaid .noteText,.mermaid .labelText{font-size:17px !important}
+  .mermaid .actor text,.mermaid text.actor{font-size:19px !important; font-weight:700}
+  .mermaid .edgeLabel{background:transparent !important}
+  @media(max-width:900px){ .page{padding:28px 20px} body{font-size:17px} h1{font-size:30px} }
+</style>
+</head>
+<body>
+<div class="page"><h1>File-level architecture — every component and the file that implements it</h1>
+<p>A map from <em>concept</em> → <em>file</em> → <em>function</em>. Use it to answer "where does that actually live in your code?"</p>
+<hr />
+<h2>1. Master view — which file plays which role</h2>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'20px'}, 'flowchart': {'nodeSpacing':70,'rankSpacing':80,'padding':16}}}%%
+flowchart TB
+    U(["engineer types a request"])
+
+    L1["LAYER 1 — HOST FILES<br/>hostio.py — terminal input<br/>loop_host.py — hand-written loop<br/>graph_host.py / _2_2 / _2_4 — LangGraph<br/>lab_build_graph.py — 9-phase workflow"]
+
+    L2["LAYER 2 — INPUT DATA<br/>contexts/cml_lab_context.md — lab knowledge<br/>specs/cml_mcp_test.md — target network"]
+
+    L3["LAYER 3 — BRAIN<br/>Ollama 192.168.89.102:11434<br/>Anthropic API (Claude Code only)"]
+
+    S1["cml-mcp/cml_mcp_server.py<br/>22 tools<br/>+ day0_templates.py"]
+    S2["network-device-mcp/device_mcp_server.py<br/>13 tools<br/>+ platforms/iosxe.py · nxos.py"]
+
+    T1["virl2_client<br/>HTTPS + JWT"]
+    T2["Netmiko<br/>SSH :22"]
+
+    I1["CML 2.8 controller<br/>192.168.89.100"]
+    I2["r1 · r2 IOS-XE<br/>sw3 NX-OS"]
+
+    U --> L1
+    L2 --> L1
+    L1 <--> L3
+    L1 -->|"stdio JSON-RPC"| S1
+    L1 -->|"stdio JSON-RPC"| S2
+    S1 --> T1 --> I1
+    S2 --> T2 --> I2
+    I1 --> I2
+
+    classDef user fill:transparent,stroke:#9ece6a,stroke-width:3px,color:#9ece6a
+    classDef host fill:transparent,stroke:#ff9e64,stroke-width:2px,color:#ff9e64
+    classDef data fill:transparent,stroke:#e0af68,stroke-width:2px,color:#e0af68
+    classDef brain fill:transparent,stroke:#e0af68,stroke-width:2px,color:#e0af68
+    classDef mcp fill:transparent,stroke:#7aa2f7,stroke-width:2px,color:#7aa2f7
+    classDef lib fill:transparent,stroke:#7dcfff,stroke-width:2px,color:#7dcfff
+    classDef infra fill:transparent,stroke:#f7768e,stroke-width:2px,color:#f7768e
+    class U user
+    class L1 host
+    class L2 data
+    class L3 brain
+    class S1,S2 mcp
+    class T1,T2 lib
+    class I1,I2 infra
+    linkStyle default stroke:#565f89,stroke-width:2px
+</pre></div>
+<h2>1b. The file tree</h2>
+<pre><code>mcp-servers/
+│
+├── README.md                          install and quick start
+├── PROJECT.md                         repository map, call chains, requirements
+├── architecture.md / .html            diagrams and design doctrine
+├── FILE_ARCHITECTURE.md / .html       component-to-file map
+├── TECHNICAL_OVERVIEW.md / .html      background, system, code, outcome
+├── ai_stack.svg                       diagram · AI stack
+├── workflow_phases.svg                diagram · nine-phase workflow
+├── safety_layers.svg                  diagram · safety layers
+├── lab_topology.svg                   diagram · machines and network
+├── .gitignore                         blocks .env, .venv/, __pycache__/, *.log
+│
+├── cml-mcp/                           MCP SERVER 1 · lab control plane
+│   ├── cml_mcp_server.py              22 tools · _resolve_lab · PROTECTED_LABS
+│   ├── day0_templates.py              Jinja bootstrap templates (IOS-XE, NX-OS)
+│   ├── test_cml.py                    raw controller connectivity check
+│   ├── test_mcp_client.py             minimal MCP host for protocol testing
+│   ├── .env                           CML_URL/USER/PASS, DAY0_* (never committed)
+│   ├── .env.example                   credential template
+│   ├── pyproject.toml · uv.lock       project definition
+│   └── README.md                      server documentation and tool table
+│
+├── network-device-mcp/                MCP SERVER 2 · device data plane
+│   ├── device_mcp_server.py           13 tools · _send_config_impl syntax guard
+│   ├── platforms/
+│   │   ├── __init__.py                PLATFORMS registry
+│   │   ├── iosxe.py                   IOS-XE render_* and parse_*
+│   │   └── nxos.py                    NX-OS render_* and parse_*
+│   ├── test_device_client.py          minimal MCP host for this server
+│   ├── .env                           DEVICE_USER/PASS (never committed)
+│   ├── .env.example
+│   ├── pyproject.toml · uv.lock
+│   └── README.md
+│
+└── local-host/                        HOSTS · the application layer
+    ├── hostio.py                      async terminal input (module, not a program)
+    ├── loop_host.py                   hand-written ReAct loop
+    ├── graph_host.py                  LangGraph prebuilt agent + interrupts
+    ├── graph_host_2_2.py              custom StateGraph
+    ├── graph_host_2_4.py              + SqliteSaver durable memory
+    ├── lab_build_graph.py             nine-phase workflow graph
+    ├── contexts/
+    │   └── cml_lab_context.md         standing knowledge → system message
+    ├── specs/
+    │   └── cml_mcp_test.md            target network → phase instruction
+    ├── conversations.sqlite           checkpointed threads (git-ignored)
+    ├── pyproject.toml · uv.lock
+    └── README.md
+</code></pre>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'19px'}, 'flowchart': {'nodeSpacing':22,'rankSpacing':90,'padding':12}}}%%
+flowchart LR
+    ROOT["mcp-servers/"]
+
+    ROOT --> DOCS["docs"]
+    DOCS --> D1["README.md"]
+    DOCS --> D2["PROJECT.md"]
+    DOCS --> D3["architecture.md / .html"]
+    DOCS --> D4["FILE_ARCHITECTURE.md"]
+
+    ROOT --> CML["cml-mcp/"]
+    CML --> C1["cml_mcp_server.py"]
+    CML --> C2["day0_templates.py"]
+    CML --> C3["test_cml.py"]
+    CML --> C4["test_mcp_client.py"]
+    CML --> C5[".env / .env.example"]
+
+    ROOT --> NET["network-device-mcp/"]
+    NET --> N1["device_mcp_server.py"]
+    NET --> N2["platforms/__init__.py"]
+    NET --> N3["platforms/iosxe.py"]
+    NET --> N4["platforms/nxos.py"]
+    NET --> N5["test_device_client.py"]
+    NET --> N6[".env / .env.example"]
+
+    ROOT --> LOC["local-host/"]
+    LOC --> H1["hostio.py"]
+    LOC --> H2["loop_host.py"]
+    LOC --> H3["graph_host.py"]
+    LOC --> H4["graph_host_2_2.py"]
+    LOC --> H5["graph_host_2_4.py"]
+    LOC --> H6["lab_build_graph.py"]
+    LOC --> H7["contexts/cml_lab_context.md"]
+    LOC --> H8["specs/cml_mcp_test.md"]
+    LOC --> H9["conversations.sqlite"]
+
+    classDef root fill:transparent,stroke:#9ece6a,stroke-width:3px,color:#9ece6a
+    classDef dir fill:transparent,stroke:#7dcfff,stroke-width:2px,color:#7dcfff
+    classDef cmlf fill:transparent,stroke:#7aa2f7,stroke-width:2px,color:#7aa2f7
+    classDef netf fill:transparent,stroke:#bb9af7,stroke-width:2px,color:#bb9af7
+    classDef hostf fill:transparent,stroke:#ff9e64,stroke-width:2px,color:#ff9e64
+    classDef docf fill:transparent,stroke:#e0af68,stroke-width:2px,color:#e0af68
+    class ROOT root
+    class DOCS,CML,NET,LOC dir
+    class C1,C2,C3,C4,C5 cmlf
+    class N1,N2,N3,N4,N5,N6 netf
+    class H1,H2,H3,H4,H5,H6,H7,H8,H9 hostf
+    class D1,D2,D3,D4 docf
+    linkStyle default stroke:#565f89,stroke-width:1.5px
+</pre></div>
+<hr />
+<h2>2. Layer 1 — the hosts, file by file</h2>
+<h3>2.1 <code>local-host/hostio.py</code> — terminal input (shared by all hosts)</h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PromptSession(multiline=True, key_bindings=_kb)</code></td>
+<td>prompt_toolkit session: history, line editing</td>
+</tr>
+<tr>
+<td><code>@_kb.add("enter")</code> → <code>_submit</code></td>
+<td>plain Enter <strong>sends</strong> the message</td>
+</tr>
+<tr>
+<td><code>@_kb.add("escape","enter")</code> / <code>@_kb.add("c-j")</code> → <code>_newline</code></td>
+<td>Alt+Enter / Ctrl+J insert a newline</td>
+</tr>
+<tr>
+<td><code>async read_message()</code></td>
+<td>returns one (possibly multi-line) message; <code>None</code> on exit/EOF</td>
+</tr>
+<tr>
+<td><code>async ask(prompt)</code></td>
+<td>single-line question used by approval gates</td>
+</tr>
+<tr>
+<td><code>FileHistory(~/.mcp_host_history)</code></td>
+<td>history survives restarts</td>
+</tr>
+</tbody>
+</table>
+<p>Both functions are <strong>async</strong> because the hosts run inside an asyncio event loop — the sync prompt_toolkit API would try to start a second loop and crash.</p>
+<h3>2.2 <code>local-host/loop_host.py</code> — the hand-written host</h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Role in the architecture</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SERVERS</code> dict</td>
+<td>which server scripts to spawn, and from which project directory</td>
+</tr>
+<tr>
+<td><code>Client(StdioTransport(command="uv", args=[...]))</code></td>
+<td><strong>one MCP client per server</strong> — each server runs in its own uv environment</td>
+</tr>
+<tr>
+<td><code>to_ollama_tools()</code></td>
+<td>converts MCP tool schemas → Ollama function-calling format</td>
+</tr>
+<tr>
+<td><code>routing</code> dict</td>
+<td>tool name → owning client (this is the host's job: routing)</td>
+</tr>
+<tr>
+<td><code>messages</code> list</td>
+<td>the conversation = the model's short-term memory</td>
+</tr>
+<tr>
+<td>main <code>while</code> loop</td>
+<td>the ReAct loop: model → tool calls → results → model</td>
+</tr>
+<tr>
+<td><code>MAX_STEPS_PER_TURN</code></td>
+<td>stops an endless turn</td>
+</tr>
+<tr>
+<td><code>READ_TOOLS</code> set</td>
+<td>reads auto-run; writes go to the gate</td>
+</tr>
+<tr>
+<td><code>ask_approval()</code></td>
+<td>y / n / a human gate</td>
+</tr>
+<tr>
+<td><code>history</code> deque + <code>REPEAT_LIMIT</code></td>
+<td>runaway guard: same failing write 3× is auto-denied</td>
+</tr>
+<tr>
+<td><code>parse_text_tool_calls()</code></td>
+<td>fallback for models that emit tool calls as XML text instead of structured calls</td>
+</tr>
+<tr>
+<td><code>SYSTEM_PROMPT</code></td>
+<td>behaviour rules (copy values verbatim, verify, never re-push after a structured tool)</td>
+</tr>
+</tbody>
+</table>
+<h3>2.3 <code>local-host/graph_host.py</code> — LangGraph, prebuilt agent</h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MultiServerMCPClient(MCP_CONFIG)</code> + <code>client.session(...)</code></td>
+<td>persistent sessions — servers spawn <strong>once</strong>, not per tool call</td>
+</tr>
+<tr>
+<td><code>load_mcp_tools(session)</code></td>
+<td>MCP tools arrive already in LangChain form (no manual schema conversion)</td>
+</tr>
+<tr>
+<td><code>ChatOllama(model=..., base_url=..., temperature=0)</code></td>
+<td>the brain</td>
+</tr>
+<tr>
+<td><code>create_react_agent(llm, tools, prompt=..., checkpointer=..., interrupt_before=["tools"])</code></td>
+<td>the whole agent loop in one call, <strong>paused before every tool batch</strong></td>
+</tr>
+<tr>
+<td><code>MemorySaver()</code></td>
+<td>in-RAM checkpointer (required for interrupts)</td>
+</tr>
+<tr>
+<td><code>gate()</code></td>
+<td>inspects the pending batch; auto-approves reads, asks on writes</td>
+</tr>
+<tr>
+<td><code>agent.aupdate_state(..., as_node="tools")</code></td>
+<td>injects a denial back as a tool result so the model reacts instead of crashing</td>
+</tr>
+</tbody>
+</table>
+<h3>2.4 <code>local-host/graph_host_2_2.py</code> — the hand-built graph</h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>class State(TypedDict)</code> with <code>Annotated[list, add_messages]</code></td>
+<td>graph state; the reducer appends messages instead of replacing</td>
+</tr>
+<tr>
+<td><code>agent_node()</code></td>
+<td>calls the LLM, returns its message</td>
+</tr>
+<tr>
+<td><code>tools_node()</code></td>
+<td>runs the requested tools <strong>through the gate</strong></td>
+</tr>
+<tr>
+<td><code>route()</code></td>
+<td>conditional edge: tool calls present → <code>tools</code>, else → <code>END</code></td>
+</tr>
+<tr>
+<td><code>StateGraph</code> + <code>add_edge</code> / <code>add_conditional_edges</code> / <code>compile()</code></td>
+<td>the explicit topology</td>
+</tr>
+</tbody>
+</table>
+<h3>2.5 <code>local-host/graph_host_2_4.py</code> — durable memory</h3>
+<p>Same as 2.2, plus:</p>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AsyncSqliteSaver.from_conn_string(args.db)</code></td>
+<td>checkpoints written to <code>conversations.sqlite</code></td>
+</tr>
+<tr>
+<td><code>g.compile(checkpointer=saver)</code></td>
+<td>the graph persists every step</td>
+</tr>
+<tr>
+<td><code>--thread</code></td>
+<td>memory key; the same thread resumes the same conversation after a restart</td>
+</tr>
+<tr>
+<td><code>agent.aget_state(config)</code></td>
+<td>used to detect a fresh thread and seed the system prompt once</td>
+</tr>
+</tbody>
+</table>
+<h3>2.6 <code>local-host/lab_build_graph.py</code> — the workflow graph (capstone)</h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PHASES</code> list of dicts</td>
+<td><strong>the whole workflow definition</strong>: name, instruction, allowed tools, step budget, summary type</td>
+</tr>
+<tr>
+<td><code>FIX_PHASE</code></td>
+<td>the remediation node used by the verify→fix loop</td>
+</tr>
+<tr>
+<td><code>class BuildState(TypedDict)</code></td>
+<td>messages, spec, phase, fix_count, verified, aborted</td>
+</tr>
+<tr>
+<td><code>parse_spec()</code></td>
+<td>extracts lab title + device list (name, mgmt IP, platform) from the spec markdown</td>
+</tr>
+<tr>
+<td><code>summarize()</code></td>
+<td>after each phase, calls read-only tools <strong>directly in code</strong> and prints facts</td>
+</tr>
+<tr>
+<td><code>make_runner()</code> → <code>run_phase()</code></td>
+<td>the sub-agent; binds <strong>only that phase's tools</strong> via <code>llm.bind_tools(subset)</code></td>
+</tr>
+<tr>
+<td><code>gate()</code> inside the runner</td>
+<td>approval + runaway guard (reads exempt, so polling works)</td>
+</tr>
+<tr>
+<td><code>make_phase_node()</code></td>
+<td>turns a PHASES entry into a graph node</td>
+</tr>
+<tr>
+<td><code>route_after_verify()</code></td>
+<td>PASS → report; FAIL → fix (up to <code>MAX_FIX</code>)</td>
+</tr>
+<tr>
+<td><code>--phases</code>, <code>--list-phases</code></td>
+<td>run any subset of the pipeline</td>
+</tr>
+<tr>
+<td><code>aborted</code> flag</td>
+<td>one abort skips every remaining phase</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>3. Layer 4 — MCP server 1: <code>cml-mcp/cml_mcp_server.py</code></h2>
+<h3>3.1 Infrastructure inside the file</h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mcp = FastMCP("cml")</code></td>
+<td>the server object; <code>mcp.run()</code> serves JSON-RPC on stdio</td>
+</tr>
+<tr>
+<td><code>cml()</code></td>
+<td>lazy singleton — connects to CML on first tool call, caches the JWT</td>
+</tr>
+<tr>
+<td><code>_resolve_lab(lab_ref)</code></td>
+<td>accepts a lab <strong>title or</strong> id; returns the Lab object</td>
+</tr>
+<tr>
+<td><code>_norm(s)</code></td>
+<td>normalises typographic hyphens / non-breaking spaces before matching titles</td>
+</tr>
+<tr>
+<td><code>_get_or_create_interface()</code></td>
+<td>finds an interface by label, creating slots on demand; returns the real names on failure</td>
+</tr>
+<tr>
+<td><code>PROTECTED_LABS</code></td>
+<td>names <code>delete_lab</code> refuses to delete</td>
+</tr>
+<tr>
+<td><code>load_dotenv(Path(__file__).parent/".env")</code></td>
+<td>credentials from the server's own directory</td>
+</tr>
+<tr>
+<td><code>logging.basicConfig(filename=...)</code></td>
+<td>INFO log to file; stdout stays clean for the protocol</td>
+</tr>
+</tbody>
+</table>
+<h3>3.2 The 22 tools</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Tool</th>
+<th>Group</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>list_labs</code></td>
+<td>read</td>
+<td>id, title, state, node count</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>get_lab</code></td>
+<td>read</td>
+<td>node detail: type, state, ram, cpus</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>get_lab_topology</code></td>
+<td>read</td>
+<td>nodes + interfaces + every link</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>check_lab_ready</code></td>
+<td>read</td>
+<td>per-node boot state (non-blocking; poll it)</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>get_node_config</code></td>
+<td>read</td>
+<td>day-0 config text</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>list_node_definitions</code></td>
+<td>read</td>
+<td>valid node types on this controller</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>create_lab</code></td>
+<td>build</td>
+<td></td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>add_node</code></td>
+<td>build</td>
+<td>label, node_definition, x/y</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>add_link</code></td>
+<td>build</td>
+<td>full interface labels; creates interfaces on demand</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>apply_day0_config</code></td>
+<td>build</td>
+<td>calls <code>day0_templates.render_day0()</code></td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>duplicate_lab</code></td>
+<td>build</td>
+<td>download → import</td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>start_lab</code></td>
+<td>lifecycle</td>
+<td><code>wait=False</code></td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>stop_lab</code></td>
+<td>lifecycle</td>
+<td></td>
+</tr>
+<tr>
+<td>14</td>
+<td><code>start_node</code></td>
+<td>lifecycle</td>
+<td>single node</td>
+</tr>
+<tr>
+<td>15</td>
+<td><code>stop_node</code></td>
+<td>lifecycle</td>
+<td>single node</td>
+</tr>
+<tr>
+<td>16</td>
+<td><code>update_node_config</code></td>
+<td>config</td>
+<td>full replacement; parameter is <strong><code>config_text</code></strong> (never <code>config</code> — reserved by LangChain)</td>
+</tr>
+<tr>
+<td>17</td>
+<td><code>replace_in_node_config</code></td>
+<td>config</td>
+<td>server-side find/replace so large configs never pass through the model</td>
+</tr>
+<tr>
+<td>18</td>
+<td><code>extract_configs</code></td>
+<td>config</td>
+<td>pull running configs into the lab definition</td>
+</tr>
+<tr>
+<td>19</td>
+<td><code>wipe_node</code></td>
+<td>destructive</td>
+<td>confirm-gated</td>
+</tr>
+<tr>
+<td>20</td>
+<td><code>set_node_ram</code></td>
+<td>destructive</td>
+<td>atomic: stop-check → extract → verify → wipe → patch</td>
+</tr>
+<tr>
+<td>21</td>
+<td><code>delete_node</code></td>
+<td>destructive</td>
+<td></td>
+</tr>
+<tr>
+<td>22</td>
+<td><code>delete_lab</code></td>
+<td>destructive</td>
+<td>confirm-gated <strong>and</strong> blocked by <code>PROTECTED_LABS</code></td>
+</tr>
+</tbody>
+</table>
+<h3>3.3 <code>cml-mcp/day0_templates.py</code></h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>IOSXE_DAY0</code> (Jinja Template)</td>
+<td>hostname, aaa, local user, SSH, <code>ip http server</code>/<code>secure-server</code>, <code>restconf</code>, <code>netconf-yang</code>, Loopback0, Gi1 mgmt IP, default route, NTP, vty</td>
+</tr>
+<tr>
+<td><code>NXOS_DAY0</code> (Jinja Template)</td>
+<td>hostname, <code>feature nxapi/netconf/restconf/scp/sftp</code>, user with <strong>type-5 hash</strong>, mgmt0 in the management VRF, VRF default route, loopback0, nxapi, netconf timeouts</td>
+</tr>
+<tr>
+<td><code>render_day0(...)</code></td>
+<td>fills the template; splits <code>mgmt_cidr</code> into address + mask/prefix with <code>ipaddress</code>; raises a clear error if the NX-OS hash is missing</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>4. Layer 4 — MCP server 2: <code>network-device-mcp/device_mcp_server.py</code></h2>
+<h3>4.1 Infrastructure inside the file</h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mcp = FastMCP("netdev")</code></td>
+<td>the server</td>
+</tr>
+<tr>
+<td><code>_connect(host, platform)</code></td>
+<td>opens a Netmiko session; returns <code>(conn, None)</code> or <code>(None, error_dict)</code>; reports missing credentials clearly</td>
+</tr>
+<tr>
+<td><code>_send_config_impl()</code></td>
+<td><strong>single choke point for all config</strong>: platform-syntax guard → push → scan echo → <code>rejected_lines</code></td>
+</tr>
+<tr>
+<td><code>_run_show_impl()</code></td>
+<td>shared read path</td>
+</tr>
+<tr>
+<td>platform-syntax guard</td>
+<td>refuses IOS-XE syntax to NX-OS (<code>exit-address-family</code>, <code>mask</code>, <code>bgp router-id</code>) and NX-OS syntax to IOS-XE (<code>feature</code>, <code>vrf context</code>)</td>
+</tr>
+<tr>
+<td><code>_err_markers</code></td>
+<td><code>%</code>, error, invalid, overlap, cannot, failed, denied — deliberately broad</td>
+</tr>
+<tr>
+<td><code>PLATFORMS</code> (imported)</td>
+<td>the driver registry</td>
+</tr>
+</tbody>
+</table>
+<h3>4.2 The 13 tools</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Tool</th>
+<th>Group</th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>check_reachability</code></td>
+<td>read</td>
+<td>raw TCP :22 probe (no credentials needed)</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>run_show</code></td>
+<td>read</td>
+<td><code>_run_show_impl</code>; refuses non-<code>show</code> commands</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>get_running_config</code></td>
+<td>read</td>
+<td>full or <code>| section</code> filtered</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>verify_day0</code></td>
+<td>read</td>
+<td>SSH login, hostname, Loopback0, restconf/netconf(/nxapi)</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>check_ospf_neighbors</code></td>
+<td>read</td>
+<td><code>drv.SHOW_OSPF_NEIGHBORS</code> + <code>drv.parse_ospf_neighbors</code>; returns parsed <strong>and</strong> raw</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>check_bgp_neighbors</code></td>
+<td>read</td>
+<td><code>drv.SHOW_BGP_SUMMARY</code> + <code>drv.parse_bgp_summary</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>send_config</code></td>
+<td>write</td>
+<td>free-form escape hatch (guarded)</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>configure_interface</code></td>
+<td>write</td>
+<td><code>drv.render_interface</code> → push → self-verify</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>configure_ospf</code></td>
+<td>write</td>
+<td><code>drv.render_ospf</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>configure_bgp</code></td>
+<td>write</td>
+<td><code>drv.render_bgp</code> (supports <code>update_source</code>, <code>ebgp_multihop</code>)</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>configure_acl</code></td>
+<td>write</td>
+<td>standard/extended; <code>replace=true</code> = atomic redefine; self-verifies</td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>apply_acl</code></td>
+<td>write</td>
+<td>bind ACL to an interface in/out</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>save_config</code></td>
+<td>write</td>
+<td><code>copy run start</code> — only after verification</td>
+</tr>
+</tbody>
+</table>
+<h3>4.3 <code>platforms/</code> — the vendor abstraction</h3>
+<p><code>platforms/__init__.py</code></p>
+<pre><code class="language-python">PLATFORMS = {&quot;ios-xe&quot;: iosxe, &quot;nxos&quot;: nxos}
+</code></pre>
+<p>Both modules expose the <strong>same names</strong>, so <code>device_mcp_server.py</code> never contains vendor syntax:</p>
+<table>
+<thead>
+<tr>
+<th>Symbol</th>
+<th><code>iosxe.py</code></th>
+<th><code>nxos.py</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NETMIKO_DEVICE_TYPE</code></td>
+<td><code>cisco_xe</code></td>
+<td><code>cisco_nxos</code></td>
+</tr>
+<tr>
+<td><code>SHOW_OSPF_NEIGHBORS</code> / <code>SHOW_BGP_SUMMARY</code></td>
+<td><code>show ip ospf neighbor</code> / <code>show ip bgp summary</code></td>
+<td>same strings, different parsers</td>
+</tr>
+<tr>
+<td><code>config_section_command()</code></td>
+<td><code>| section X</code></td>
+<td><code>| section 'X'</code></td>
+</tr>
+<tr>
+<td><code>render_interface()</code></td>
+<td>interface, description, <code>ip address A M</code>, <code>no shutdown</code></td>
+<td><strong>+ <code>no switchport</code></strong> on Ethernet ports</td>
+</tr>
+<tr>
+<td><code>render_ospf()</code></td>
+<td><code>router ospf N</code> / <code>ip ospf N area A</code></td>
+<td><strong><code>feature ospf</code></strong> / <code>ip router ospf N area A</code></td>
+</tr>
+<tr>
+<td><code>render_bgp()</code></td>
+<td><code>bgp router-id</code>, <code>network X mask Y</code>, <code>neighbor X activate</code>, <code>exit-address-family</code></td>
+<td><strong><code>feature bgp</code></strong>, <code>router-id</code>, CIDR <code>network</code>, nested per-neighbor <code>address-family</code></td>
+</tr>
+<tr>
+<td><code>parse_ospf_neighbors()</code></td>
+<td>regex handling <code>FULL/DR</code> <strong>and</strong> p2p <code>FULL/ -</code></td>
+<td>same</td>
+</tr>
+<tr>
+<td><code>parse_bgp_summary()</code></td>
+<td>Established = last column is a number</td>
+<td>same</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>5. Complete call chains — file by file</h2>
+<h3>5.1 A read: <em>"show me the CML labs"</em></h3>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'20px'}, 'sequence': {'actorFontSize':20,'messageFontSize':17,'noteFontSize':16,'actorMargin':75,'width':200,'height':52}}}%%
+sequenceDiagram
+    participant U as user
+    participant HIO as hostio.py
+    participant H as loop_host.py
+    participant O as Ollama
+    participant S as cml_mcp_server.py
+    participant V as virl2_client
+    participant C as CML
+
+    U->>HIO: types the request
+    HIO-->>H: read_message() returns the text
+    H->>O: messages + tool schemas (to_ollama_tools)
+    O-->>H: tool_call list_labs{}
+    H->>H: name in READ_TOOLS -> no gate
+    H->>S: tools/call list_labs (stdio JSON-RPC)
+    S->>V: cml().all_labs()
+    V->>C: GET /api/v0/labs  (Bearer JWT)
+    C-->>V: lab list
+    V-->>S: Lab objects
+    S-->>H: [{id,title,state,node_count}, ...]
+    H->>O: tool result
+    O-->>H: final answer
+    H-->>U: printed table
+</pre></div>
+<h3>5.2 A write: <em>"configure OSPF on sw3"</em></h3>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'20px'}, 'sequence': {'actorFontSize':20,'messageFontSize':17,'noteFontSize':16,'actorMargin':75,'width':200,'height':52}}}%%
+sequenceDiagram
+    participant H as lab_build_graph.py
+    participant O as Ollama
+    participant D as device_mcp_server.py
+    participant NX as platforms/nxos.py
+    participant N as Netmiko
+    participant SW as sw3
+
+    H->>O: phase instruction + ONLY day2_ospf tools
+    O-->>H: configure_ospf{host,platform:nxos,...}
+    H->>H: gate() -> not a READ tool -> ask human
+    Note over H: "approve? [y/n/a]" -> y
+    H->>D: tools/call configure_ospf
+    D->>NX: render_ospf(1,"10.1.0.193","0",[...])
+    NX-->>D: ["feature ospf","router ospf 1","  router-id ...", ...]
+    D->>D: _send_config_impl -> platform guard passes
+    D->>N: send_config_set(commands)
+    N->>SW: SSH config session
+    SW-->>N: device echo
+    N-->>D: output
+    D->>D: scan echo -> rejected_lines
+    D-->>H: {commands_sent, echo, rejected_lines}
+    H->>H: summarize("routing") calls check_ospf_neighbors in CODE
+    H-->>H: prints "sw3 OSPF FULL: 2"
+</pre></div>
+<h3>5.3 Bootstrap: <em>day0 for one device</em></h3>
+<pre><code>lab_build_graph.py  (phase day0_bootstrap, tools = get_lab_topology, apply_day0_config)
+        │  model emits apply_day0_config{lab_id:&quot;cml-mcp-test&quot;, node_label:&quot;sw3&quot;,
+        │                                platform:&quot;nxos&quot;, hostname:&quot;sw3&quot;,
+        │                                mgmt_cidr:&quot;192.168.89.193/24&quot;, ...}
+        ▼
+cml_mcp_server.py :: apply_day0_config()
+        ├── username/password/nxos_hash  ← os.environ (from cml-mcp/.env)
+        ├── render_day0(...)             → day0_templates.py
+        │        └── NXOS_DAY0.render(...)  (type-5 hash, mgmt VRF, features)
+        ├── _resolve_lab(&quot;cml-mcp-test&quot;)    → title, not UUID
+        ├── state check: DEFINED_ON_CORE or STOPPED
+        └── node.configuration = config    → virl2_client → CML controller
+        ▼
+returns {label, platform, config_length, rendered_config}
+        ▼
+lab_build_graph.py :: summarize(&quot;day0&quot;)
+        └── calls get_node_config per device and prints hostname + mgmt IP found
+</code></pre>
+<hr />
+<h2>6. Where secrets live (per file)</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Holds</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cml-mcp/.env</code></td>
+<td><code>CML_URL</code>, <code>CML_USER</code>, <code>CML_PASS</code>, <code>DAY0_USER</code>, <code>DAY0_PASS</code>, <code>DAY0_PASS_HASH_NXOS</code></td>
+<td>mode 600, git-ignored</td>
+</tr>
+<tr>
+<td><code>network-device-mcp/.env</code></td>
+<td><code>DEVICE_USER</code>, <code>DEVICE_PASS</code></td>
+<td>mode 600, git-ignored</td>
+</tr>
+<tr>
+<td><code>*/.env.example</code></td>
+<td>placeholders only</td>
+<td>committed</td>
+</tr>
+<tr>
+<td>hosts (<code>loop_host.py</code>, <code>graph_host*.py</code>, <code>lab_build_graph.py</code>)</td>
+<td><strong>nothing</strong></td>
+<td>hosts never see credentials — that's the boundary</td>
+</tr>
+</tbody>
+</table>
+<p>Each server loads <code>.env</code> from <strong>its own directory</strong> (<code>Path(__file__).parent</code>), so it works regardless of where the host launches it from.</p>
+<hr />
+<h2>7. Process model — what runs where</h2>
+<div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'20px'}, 'flowchart': {'nodeSpacing':60,'rankSpacing':75,'padding':16}}}%%
+flowchart LR
+    subgraph W11["W11 — 192.168.89.102"]
+        OLLAMA["ollama serve :11434<br/>models on disk, layers in 24 GB VRAM"]
+    end
+    subgraph UB["UbuntuPro VM — 192.168.89.98"]
+        HOST["host process<br/>(lab_build_graph.py)"]
+        P1["child process<br/>uv run cml_mcp_server.py"]
+        P2["child process<br/>uv run device_mcp_server.py"]
+    end
+    subgraph CMLVM["CML VM — 192.168.89.100"]
+        CTRL["CML controller + lab VMs"]
+    end
+
+    HOST -->|"HTTP /api/chat"| OLLAMA
+    HOST -->|"stdin/stdout JSON-RPC"| P1
+    HOST -->|"stdin/stdout JSON-RPC"| P2
+    P1 -->|"HTTPS /api/v0"| CTRL
+    P2 -->|"SSH :22"| CTRL
+
+    classDef w fill:transparent,stroke:#e0af68,stroke-width:2px,color:#e0af68
+    classDef u fill:transparent,stroke:#ff9e64,stroke-width:2px,color:#ff9e64
+    classDef c fill:transparent,stroke:#7aa2f7,stroke-width:2px,color:#7aa2f7
+    class OLLAMA w
+    class HOST,P1,P2 u
+    class CTRL c
+    style W11 fill:transparent,stroke:#e0af68,stroke-width:1px,color:#e0af68
+    style UB fill:transparent,stroke:#ff9e64,stroke-width:1px,color:#ff9e64
+    style CMLVM fill:transparent,stroke:#7aa2f7,stroke-width:1px,color:#7aa2f7
+    linkStyle default stroke:#565f89,stroke-width:2px
+</pre></div>
+<p>Consequences worth stating in an interview:</p>
+<ul>
+<li>The servers are <strong>child processes of the host</strong>, spawned via <code>uv run</code> so each uses its own virtual environment. Editing a server file has no effect until the host restarts (or reconnects) — the running process keeps its old code.</li>
+<li>stdio transport means host and server must be on the same machine; a remote server would use HTTP/SSE instead.</li>
+<li>The host holds no credentials; each server holds only the ones for its own domain.</li>
+</ul>
+<hr />
+<h2>8. One-page cheat sheet</h2>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>File</th>
+<th>Function/Symbol</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Where is the agent loop?</td>
+<td><code>loop_host.py</code></td>
+<td>the <code>for _ in range(MAX_STEPS_PER_TURN)</code> block</td>
+</tr>
+<tr>
+<td>Where is the graph defined?</td>
+<td><code>lab_build_graph.py</code></td>
+<td><code>PHASES</code> table + <code>StateGraph</code> wiring in <code>main()</code></td>
+</tr>
+<tr>
+<td>Where is human approval?</td>
+<td>all hosts</td>
+<td><code>gate()</code> / <code>ask_approval()</code> + <code>hostio.ask()</code></td>
+</tr>
+<tr>
+<td>Where are tools declared?</td>
+<td><code>cml_mcp_server.py</code>, <code>device_mcp_server.py</code></td>
+<td><code>@mcp.tool()</code> functions</td>
+</tr>
+<tr>
+<td>Where is vendor syntax?</td>
+<td><code>platforms/iosxe.py</code>, <code>platforms/nxos.py</code></td>
+<td><code>render_*</code> functions</td>
+</tr>
+<tr>
+<td>Where is screen-scraping?</td>
+<td>same two files</td>
+<td><code>parse_ospf_neighbors</code>, <code>parse_bgp_summary</code></td>
+</tr>
+<tr>
+<td>Where are bootstrap configs?</td>
+<td><code>day0_templates.py</code></td>
+<td><code>IOSXE_DAY0</code>, <code>NXOS_DAY0</code>, <code>render_day0()</code></td>
+</tr>
+<tr>
+<td>Where is the safety guard?</td>
+<td><code>device_mcp_server.py</code></td>
+<td>top of <code>_send_config_impl()</code></td>
+</tr>
+<tr>
+<td>Where is delete protection?</td>
+<td><code>cml_mcp_server.py</code></td>
+<td><code>PROTECTED_LABS</code> + check in <code>delete_lab()</code></td>
+</tr>
+<tr>
+<td>Where is memory?</td>
+<td><code>graph_host_2_4.py</code></td>
+<td><code>AsyncSqliteSaver</code> + <code>--thread</code></td>
+</tr>
+<tr>
+<td>Where is verification?</td>
+<td><code>lab_build_graph.py</code></td>
+<td><code>summarize()</code> — runs in code, not via the model</td>
+</tr>
+<tr>
+<td>Where does the model learn my lab?</td>
+<td><code>contexts/cml_lab_context.md</code></td>
+<td>injected into the system prompt</td>
+</tr>
+<tr>
+<td>What defines the target network?</td>
+<td><code>specs/cml_mcp_test.md</code></td>
+<td>topology, day-0, day-1, day-2 sections</td>
+</tr>
+</tbody>
+</table></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({
+    startOnLoad:true, theme:"dark", securityLevel:"loose",
+    themeVariables:{
+      darkMode:true, fontFamily:'-apple-system,"Segoe UI",Roboto,sans-serif',
+      fontSize:"20px", background:"transparent",
+      lineColor:"#565f89", textColor:"#d7dde5",
+      mainBkg:"transparent", nodeBorder:"#7aa2f7",
+      actorBkg:"transparent", actorBorder:"#7aa2f7", actorTextColor:"#d7dde5",
+      signalColor:"#7aa2f7", signalTextColor:"#d7dde5",
+      noteBkgColor:"transparent", noteBorderColor:"#e0af68", noteTextColor:"#e0af68",
+      sequenceNumberColor:"#10161d", labelBoxBkgColor:"transparent",
+      clusterBkg:"transparent", clusterBorder:"#565f89"
+    },
+    flowchart:{ curve:"basis", nodeSpacing:60, rankSpacing:75, padding:16, useMaxWidth:false },
+    sequence:{ actorMargin:70, width:190, height:52, mirrorActors:false,
+               messageFontSize:17, actorFontSize:19, noteFontSize:16, useMaxWidth:false }
+  });
+</script>
+</body>
+</html>

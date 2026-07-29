@@ -11,7 +11,8 @@ cannot wander into unrelated actions. After each phase the code itself (not the
 model) calls read-only tools and prints a factual summary.
 
 Usage:
-  uv run lab_build_graph.py --spec specs/cml_mcp_test.md --model gpt-oss:20b
+  uv run lab_build_graph.py --spec specs/cml_mcp_test.md \
+      --context contexts/cml_lab_context.md --model gpt-oss:20b
   uv run lab_build_graph.py --spec specs/cml_mcp_test.md --phases day2_ospf,day2_bgp
   uv run lab_build_graph.py --spec specs/cml_mcp_test.md --list-phases
 """
@@ -482,6 +483,8 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", help="lab spec markdown file")
     ap.add_argument("--model", default="gpt-oss:20b")
+    ap.add_argument("--context", help="standing context file, "
+                                      "e.g. contexts/cml_lab_context.md")
     ap.add_argument("--phases", default="all",
                     help="comma-separated phase names (see --list-phases)")
     ap.add_argument("--list-phases", action="store_true",
@@ -514,7 +517,8 @@ async def main():
         print(f"== spec: lab '{spec_info['title']}' with "
               f"{len(spec_info['devices'])} devices ==")
 
-        llm = ChatOllama(model=args.model, base_url=OLLAMA_URL, temperature=0)
+        llm = ChatOllama(model=args.model, base_url=OLLAMA_URL, temperature=0,
+                          num_ctx=32768)
         run_phase = make_runner(llm, tools_by_name, deque(maxlen=6))
 
         g = StateGraph(BuildState)
@@ -541,7 +545,15 @@ async def main():
         print(f"== brain: {args.model} ==")
         print(f"== phases: {' -> '.join(selected)} ==")
 
-        init = {"messages": [SystemMessage(content=BASE_RULES)], "spec": spec,
+        system = BASE_RULES
+        if args.context:
+            ctx = Path(args.context).expanduser()
+            if ctx.exists():
+                system += "\n\n# Lab context\n" + ctx.read_text()
+            else:
+                print(f"(context file {ctx} not found — continuing without it)")
+
+        init = {"messages": [SystemMessage(content=system)], "spec": spec,
                 "phase": "", "fix_count": 0, "verified": False, "aborted": False}
         await graph.ainvoke(init, config={"recursion_limit": 100})
 

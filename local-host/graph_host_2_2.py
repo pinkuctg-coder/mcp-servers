@@ -138,17 +138,6 @@ def build_graph(llm_with_tools, tools_by_name, history):
                         result = await tool.ainvoke(tc["args"])
                     except Exception as e:
                         result = {"error": f"tool raised: {e}"}
-                    # surface device rejections / errors to YOU, not just the model
-                    if isinstance(result, str):
-                        try:
-                            result = json.loads(result)   # MCP tools often return JSON strings
-                        except Exception:
-                            pass
-                    if isinstance(result, dict):
-                        if result.get("rejected_lines"):
-                            print(f"  ⚠ device rejected: {result['rejected_lines']}")
-                        elif result.get("error"):
-                            print(f"  ⚠ {result['error']}")
             out.append(ToolMessage(
                 content=json.dumps(result, default=str)[:8000],
                 name=tc["name"], tool_call_id=tc["id"]))
@@ -189,7 +178,8 @@ async def main() -> None:
         tools_by_name = {t.name: t for t in tools}
         print(f"== {len(tools)} tools loaded from {len(MCP_CONFIG)} MCP servers ==")
 
-        llm = ChatOllama(model=args.model, base_url=OLLAMA_URL, temperature=0)
+        llm = ChatOllama(model=args.model, base_url=OLLAMA_URL, temperature=0,
+                         num_ctx=32768)
         llm_with_tools = llm.bind_tools(tools)
 
         history: deque = deque(maxlen=REPEAT_WINDOW)

@@ -100,6 +100,56 @@ flowchart TB
     linkStyle default stroke:#565f89,stroke-width:2px
 </pre></div>
 <h2>1b. The file tree</h2>
+<pre><code>mcp-servers/
+│
+├── README.md                          install and quick start
+├── PROJECT.md                         repository map, call chains, requirements
+├── architecture.md / .html            diagrams and design doctrine
+├── FILE_ARCHITECTURE.md / .html       component-to-file map
+├── TECHNICAL_OVERVIEW.md / .html      background, system, code, outcome
+├── ai_stack.svg                       diagram · AI stack
+├── workflow_phases.svg                diagram · nine-phase workflow
+├── safety_layers.svg                  diagram · safety layers
+├── lab_topology.svg                   diagram · machines and network
+├── .gitignore                         blocks .env, .venv/, __pycache__/, *.log
+│
+├── cml-mcp/                           MCP SERVER 1 · lab control plane
+│   ├── cml_mcp_server.py              22 tools · _resolve_lab · PROTECTED_LABS
+│   ├── day0_templates.py              Jinja bootstrap templates (IOS-XE, NX-OS)
+│   ├── test_cml.py                    raw controller connectivity check
+│   ├── test_mcp_client.py             minimal MCP host for protocol testing
+│   ├── .env                           CML_URL/USER/PASS, DAY0_* (never committed)
+│   ├── .env.example                   credential template
+│   ├── pyproject.toml · uv.lock       project definition
+│   └── README.md                      server documentation and tool table
+│
+├── network-device-mcp/                MCP SERVER 2 · device data plane
+│   ├── device_mcp_server.py           13 tools · _send_config_impl syntax guard
+│   ├── platforms/
+│   │   ├── __init__.py                PLATFORMS registry
+│   │   ├── iosxe.py                   IOS-XE render_* and parse_*
+│   │   └── nxos.py                    NX-OS render_* and parse_*
+│   ├── test_device_client.py          minimal MCP host for this server
+│   ├── .env                           DEVICE_USER/PASS (never committed)
+│   ├── .env.example
+│   ├── pyproject.toml · uv.lock
+│   └── README.md
+│
+└── local-host/                        HOSTS · the application layer
+    ├── hostio.py                      async terminal input (module, not a program)
+    ├── loop_host.py                   hand-written ReAct loop
+    ├── graph_host.py                  LangGraph prebuilt agent + interrupts
+    ├── graph_host_2_2.py              custom StateGraph
+    ├── graph_host_2_4.py              + SqliteSaver durable memory
+    ├── lab_build_graph.py             nine-phase workflow graph
+    ├── contexts/
+    │   └── cml_lab_context.md         standing knowledge → system message
+    ├── specs/
+    │   └── cml_mcp_test.md            target network → phase instruction
+    ├── conversations.sqlite           checkpointed threads (git-ignored)
+    ├── pyproject.toml · uv.lock
+    └── README.md
+</code></pre>
 <div class="diagram"><pre class="mermaid">%%{init: {'themeVariables': {'fontSize':'19px'}, 'flowchart': {'nodeSpacing':22,'rankSpacing':90,'padding':12}}}%%
 flowchart LR
     ROOT["mcp-servers/"]

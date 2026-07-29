@@ -190,7 +190,8 @@ async def main() -> None:
         tools_by_name = {t.name: t for t in tools}
         print(f"== {len(tools)} tools loaded from {len(MCP_CONFIG)} MCP servers ==")
 
-        llm = ChatOllama(model=args.model, base_url=OLLAMA_URL, temperature=0)
+        llm = ChatOllama(model=args.model, base_url=OLLAMA_URL, temperature=0,
+                         num_ctx=32768)
         llm_with_tools = llm.bind_tools(tools)
 
         history: deque = deque(maxlen=REPEAT_WINDOW)
